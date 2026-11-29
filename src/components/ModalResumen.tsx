@@ -4,7 +4,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useColores, fuentes } from './form';
 
-export default function ModalResumen({ visible, cancion, onClose }: { visible: boolean, cancion: any, onClose: () => void }) {
+type ModalResumenProps = {
+    visible: boolean;
+    cancion: any;
+    onClose: () => void;
+    onEliminada?: (idEliminada: number) => void;
+};
+
+export default function ModalResumen({ visible, cancion, onClose }: ModalResumenProps) {
     const c = useColores();
     const router = useRouter();
 
@@ -18,12 +25,12 @@ export default function ModalResumen({ visible, cancion, onClose }: { visible: b
     }
 
     const editarCancion = () => {
-    onClose();
-    router.push({
-        pathname: '/editar-cancion',
-        params: { id: String(cancion.id_cancion) },
-    });
-};
+        onClose();
+        router.push({
+            pathname: '/editar-cancion',
+            params: { id: String(cancion.id_cancion) },
+        });
+    };
 
     return (
         <Modal visible={visible} transparent={true} animationType="fade" onRequestClose={onClose}>
