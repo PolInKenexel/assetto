@@ -7,6 +7,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   GestureResponderEvent,
   Modal,
   Pressable,
@@ -94,7 +95,7 @@ function IconoArrastre({ color }: { color: string }) {
   );
 }
 
-// Fila individual de canción con soporte de arrastre (drag & drop)
+// Fila individual de canción con soporte de arrastre (drag & drop) solo desde el handle
 function FilaCancionDraggable({
   cancion,
   posicion,
@@ -144,16 +145,8 @@ function FilaCancionDraggable({
 
   const inicioTouchRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const arrastrandoLocalRef = useRef(false);
-  const timerLongPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const limpiarTimer = () => {
-    if (timerLongPressRef.current) {
-      clearTimeout(timerLongPressRef.current);
-      timerLongPressRef.current = null;
-    }
-  };
-
-  // Arrastre inmediato desde el ícono de 6 puntos
+  // Arrastre inmediato solo desde el ícono de 6 puntos
   const alIniciarHandle = (evt: GestureResponderEvent) => {
     const { pageX, pageY } = evt.nativeEvent;
     inicioTouchRef.current = { x: pageX, y: pageY };
@@ -179,54 +172,6 @@ function FilaCancionDraggable({
     }
   };
 
-  // Arrastre manteniendo presionada la fila (~180ms) o toque corto para abrir resumen
-  const alIniciarFila = (evt: GestureResponderEvent) => {
-    const { pageX, pageY } = evt.nativeEvent;
-    inicioTouchRef.current = { x: pageX, y: pageY };
-    limpiarTimer();
-    timerLongPressRef.current = setTimeout(() => {
-      arrastrandoLocalRef.current = true;
-      onIniciarArrastre(cancion, pageX, pageY);
-    }, 180);
-  };
-
-  const alMoverFila = (evt: GestureResponderEvent) => {
-    const { pageX, pageY } = evt.nativeEvent;
-    const dx = pageX - inicioTouchRef.current.x;
-    const dy = pageY - inicioTouchRef.current.y;
-
-    if (!arrastrandoLocalRef.current) {
-      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
-        limpiarTimer();
-      }
-      return;
-    }
-
-    onMoverArrastre(pageX, pageY, dx, dy);
-  };
-
-  const alSoltarFila = (evt: GestureResponderEvent) => {
-    limpiarTimer();
-    const { pageX, pageY } = evt.nativeEvent;
-    const dx = pageX - inicioTouchRef.current.x;
-    const dy = pageY - inicioTouchRef.current.y;
-
-    if (arrastrandoLocalRef.current) {
-      arrastrandoLocalRef.current = false;
-      onSoltarArrastre();
-    } else if (Math.abs(dx) < 6 && Math.abs(dy) < 6) {
-      onPressCancion(cancion);
-    }
-  };
-
-  const alCancelarFila = () => {
-    limpiarTimer();
-    if (arrastrandoLocalRef.current) {
-      arrastrandoLocalRef.current = false;
-      onSoltarArrastre();
-    }
-  };
-
   return (
     <View
       ref={(r) => onRegistrarRef(cancion.id_cancion, r as unknown as NodoMedible | null)}
@@ -236,62 +181,62 @@ function FilaCancionDraggable({
         estaArrastrandose && styles.filaFantasma,
         esDestinoOrden && styles.filaDestinoOrden,
       ]}
-      onStartShouldSetResponder={() => true}
-      onMoveShouldSetResponder={() => arrastrandoLocalRef.current}
-      onResponderTerminationRequest={() => !arrastrandoLocalRef.current}
-      onResponderGrant={alIniciarFila}
-      onResponderMove={alMoverFila}
-      onResponderRelease={alSoltarFila}
-      onResponderTerminate={alCancelarFila}
     >
-      <View style={styles.numeroCirculo}>
-        <Text style={styles.numeroTexto}>{posicion}</Text>
-      </View>
+      {/* Área clickeable que permite scroll normal sin interferir */}
+      <Pressable
+        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+        onPress={() => onPressCancion(cancion)}
+      >
+        <View style={styles.numeroCirculo}>
+          <Text style={styles.numeroTexto}>{posicion}</Text>
+        </View>
 
-      <View style={styles.meta}>
-        <Text style={styles.titulo} numberOfLines={1}>
-          {cancion.nombre}
-        </Text>
-        <Text style={styles.detalle} numberOfLines={1}>
-          {detallePartes.join(' · ')}
-        </Text>
-      </View>
+        <View style={styles.meta}>
+          <Text style={styles.titulo} numberOfLines={1}>
+            {cancion.nombre}
+          </Text>
+          <Text style={styles.detalle} numberOfLines={1}>
+            {detallePartes.join(' · ')}
+          </Text>
+        </View>
 
-      <View style={styles.derechaColumna}>
-        {tonos.length > 0 && (
-          <View style={styles.tonosFila}>
-            {tonos.map((t) => (
-              <View key={t} style={styles.tonoBadge}>
-                <Text style={styles.tonoTexto}>{t}</Text>
-              </View>
-            ))}
-          </View>
-        )}
+        <View style={styles.derechaColumna}>
+          {tonos.length > 0 && (
+            <View style={styles.tonosFila}>
+              {tonos.map((t) => (
+                <View key={t} style={styles.tonoBadge}>
+                  <Text style={styles.tonoTexto}>{t}</Text>
+                </View>
+              ))}
+            </View>
+          )}
 
-        {!vistaAgrupada && cancion.grupo && (
-          <View
-            style={[
-              styles.grupoTag,
-              esGrupoPar && { backgroundColor: c.azulClaro },
-            ]}
-          >
-            <Text
+          {!vistaAgrupada && cancion.grupo && (
+            <View
               style={[
-                styles.grupoTagTexto,
-                esGrupoPar && { color: c.azul },
+                styles.grupoTag,
+                esGrupoPar && { backgroundColor: c.azulClaro },
               ]}
             >
-              Grupo {cancion.grupo}
-            </Text>
-          </View>
-        )}
-      </View>
+              <Text
+                style={[
+                  styles.grupoTagTexto,
+                  esGrupoPar && { color: c.azul },
+                ]}
+              >
+                Grupo {cancion.grupo}
+              </Text>
+            </View>
+          )}
+        </View>
+      </Pressable>
 
-      {/* Handle de 6 puntos para arrastrar inmediatamente */}
+      {/* Handle de 6 puntos: único elemento que captura el arrastre */}
       <View
         style={styles.dragHandle}
-        onStartShouldSetResponder={() => true}
-        onMoveShouldSetResponder={() => true}
+        hitSlop={{ top: 12, bottom: 12, left: 16, right: 16 }}
+        onStartShouldSetResponderCapture={() => true}
+        onMoveShouldSetResponderCapture={() => true}
         onResponderTerminationRequest={() => false}
         onResponderGrant={alIniciarHandle}
         onResponderMove={alMoverHandle}
@@ -324,10 +269,9 @@ export default function DetalleLista() {
   // Estado de arrastre (Drag & Drop)
   const [cancionArrastrada, setCancionArrastrada] = useState<CancionLista | null>(null);
   const [posicionArrastrada, setPosicionArrastrada] = useState<number>(1);
-  const [desplazamiento, setDesplazamiento] = useState<{ x: number; y: number }>({
-    x: 0,
-    y: 0,
-  });
+  const desplazamientoAnim = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const scrollRef = useRef<any>(null);
+
   const [rectInicialFila, setRectInicialFila] = useState<Rectangulo>({
     x: 20,
     y: 200,
@@ -496,6 +440,9 @@ export default function DetalleLista() {
   // Iniciar arrastre de una canción
   const iniciarArrastre = useCallback(
     (cancion: CancionLista, pageX: number, pageY: number) => {
+      scrollRef.current?.setNativeProps?.({ scrollEnabled: false });
+      desplazamientoAnim.setValue({ x: 0, y: 0 });
+
       const idx = canciones.findIndex((x) => x.id_cancion === cancion.id_cancion);
       setPosicionArrastrada(idx >= 0 ? idx + 1 : 1);
       setCancionArrastrada(cancion);
@@ -504,7 +451,6 @@ export default function DetalleLista() {
       zonaHoverRef.current = null;
       setCancionDestinoOrdenId(null);
       cancionDestinoOrdenRef.current = null;
-      setDesplazamiento({ x: 0, y: 0 });
 
       contenedorRef.current?.measureInWindow((cx, cy) => {
         const offsetX = cx || 0;
@@ -541,15 +487,15 @@ export default function DetalleLista() {
       });
 
       medirZonasYFilas();
-      setTimeout(medirZonasYFilas, 60);
+      setTimeout(medirZonasYFilas, 150);
     },
-    [canciones, medirZonasYFilas]
+    [canciones, desplazamientoAnim, medirZonasYFilas]
   );
 
   // Actualizar posición durante el arrastre y detectar sobre qué grupo o canción está el dedo
   const moverArrastre = useCallback(
     (pageX: number, pageY: number, dx: number, dy: number) => {
-      setDesplazamiento({ x: dx, y: dy });
+      desplazamientoAnim.setValue({ x: dx, y: dy });
 
       let zonaDetectada: string | null = null;
       const zonas = rectZonasRef.current;
@@ -594,7 +540,7 @@ export default function DetalleLista() {
       for (const [idStr, r] of Object.entries(rectFilasRef.current)) {
         const idNum = Number(idStr);
         if (idNum === arrastradaId) continue;
-        if (pageY >= r.y && pageY <= r.y + r.height) {
+        if (pageY >= r.y - 6 && pageY <= r.y + r.height + 6) {
           filaDetectada = idNum;
           break;
         }
@@ -605,7 +551,7 @@ export default function DetalleLista() {
         setCancionDestinoOrdenId(filaDetectada);
       }
     },
-    []
+    [desplazamientoAnim]
   );
 
   // Guardar cambio de grupo y/o reordenamiento en el backend al soltar la canción
@@ -630,13 +576,15 @@ export default function DetalleLista() {
         const idxOrigen = nuevaListaCanciones.findIndex(
           (c) => c.id_cancion === cancionMovida.id_cancion
         );
-        const idxDestino = nuevaListaCanciones.findIndex(
-          (c) => c.id_cancion === idCancionDestinoOrden
-        );
-        if (idxOrigen >= 0 && idxDestino >= 0) {
+        if (idxOrigen >= 0) {
           const [item] = nuevaListaCanciones.splice(idxOrigen, 1);
-          nuevaListaCanciones.splice(idxDestino, 0, item);
-          nuevaListaCanciones = nuevaListaCanciones.map((c, i) => ({ ...c, posicion: i }));
+          const idxDestino = nuevaListaCanciones.findIndex(
+            (c) => c.id_cancion === idCancionDestinoOrden
+          );
+          if (idxDestino >= 0) {
+            nuevaListaCanciones.splice(idxDestino, 0, item);
+            nuevaListaCanciones = nuevaListaCanciones.map((c, i) => ({ ...c, posicion: i }));
+          }
         }
       }
 
@@ -671,11 +619,11 @@ export default function DetalleLista() {
         }
 
         if (cambioOrden) {
-          const resOrden = await fetch(`${API_URL}/listas/${idLista}/canciones/orden`, {
-            method: 'PUT',
+          const resOrden = await fetch(`${API_URL}/listas/${idLista}/orden`, {
+            method: 'PATCH',
             headers,
             body: JSON.stringify({
-              idsCanciones: nuevaListaCanciones.map((c) => c.id_cancion),
+              canciones: nuevaListaCanciones.map((c) => Number(c.id_cancion)),
             }),
           });
 
@@ -699,6 +647,8 @@ export default function DetalleLista() {
 
   // Soltar canción arrastrada
   const soltarArrastre = useCallback(() => {
+    scrollRef.current?.setNativeProps?.({ scrollEnabled: true });
+
     const cancionMovida = cancionArrastradaRef.current;
     const zona = zonaHoverRef.current;
     const destinoOrdenId = cancionDestinoOrdenRef.current;
@@ -782,9 +732,8 @@ export default function DetalleLista() {
         },
         body: JSON.stringify({ incluida: true }),
       });
-      
+
       if (res.ok) {
-        // En lugar de usar el JSON de respuesta, recargamos toda la lista
         await cargarDetalle();
       } else {
         const err = await res.json().catch(() => ({}));
@@ -895,6 +844,7 @@ export default function DetalleLista() {
       <Fondo />
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.scroll}
         scrollEnabled={cancionArrastrada === null}
         onScrollEndDrag={medirZonasYFilas}
@@ -1150,7 +1100,7 @@ export default function DetalleLista() {
       {/* Tarjeta flotante que sigue el dedo durante el arrastre (idéntica al Mockup 4b) */}
       {cancionArrastrada && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <View
+          <Animated.View
             style={[
               styles.tarjetaFlotante,
               {
@@ -1158,8 +1108,8 @@ export default function DetalleLista() {
                 left: rectInicialFila.x,
                 width: rectInicialFila.width,
                 transform: [
-                  { translateX: desplazamiento.x },
-                  { translateY: desplazamiento.y },
+                  { translateX: desplazamientoAnim.x },
+                  { translateY: desplazamientoAnim.y },
                   { rotate: '-1.5deg' },
                   { scale: 1.03 },
                 ],
@@ -1216,7 +1166,7 @@ export default function DetalleLista() {
             </View>
 
             <IconoArrastre color={colores.naranja} />
-          </View>
+          </Animated.View>
         </View>
       )}
 
@@ -1474,8 +1424,8 @@ const crearEstilosFila = (c: Tema) =>
       fontWeight: '800',
     },
     dragHandle: {
-      paddingVertical: 8,
-      paddingHorizontal: 4,
+      minWidth: 44,
+      minHeight: 44,
       justifyContent: 'center',
       alignItems: 'center',
     },

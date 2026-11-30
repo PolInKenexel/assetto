@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tema } from '../constants/theme';
 import { useTema } from '../context/TemaContext';
 import MenuAgregar from './MenuAgregar';
@@ -27,6 +28,7 @@ type Props = {
 export default function BottomNav({ activo = 0 }: Props) {
   const router = useRouter();
   const { colores } = useTema();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => crearEstilos(colores), [colores]);
   const [menuAbierto, setMenuAbierto] = useState(false);
 
@@ -40,7 +42,10 @@ export default function BottomNav({ activo = 0 }: Props) {
 
   return (
     <>
-      <View style={styles.wrapper} pointerEvents="box-none">
+      <View
+        style={[styles.wrapper, { bottom: Math.max(insets.bottom + 12, 20) }]}
+        pointerEvents="box-none"
+      >
         <View style={styles.barra}>
           {ITEMS.map((item, i) => {
             const esMas = !item.ruta;
@@ -72,7 +77,7 @@ export default function BottomNav({ activo = 0 }: Props) {
 
 const crearEstilos = (c: Tema) =>
   StyleSheet.create({
-    wrapper: { position: 'absolute', left: 16, right: 16, bottom: 20 },
+    wrapper: { position: 'absolute', left: 16, right: 16 },
     barra: {
       flexDirection: 'row',
       justifyContent: 'space-around',
