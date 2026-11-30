@@ -1,8 +1,8 @@
 //src/components/ModalResumen.tsx
-import { Modal, View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useColores, fuentes } from './form';
+import { Modal, Text, TouchableOpacity, View } from 'react-native';
+import { fuentes, useColores } from './form';
 
 export default function ModalResumen({ visible, cancion, onClose }: { visible: boolean, cancion: any, onClose: () => void }) {
     const c = useColores();
