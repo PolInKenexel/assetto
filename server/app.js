@@ -524,11 +524,17 @@ function grupoValido(grupo) {
     
     // =========================== GET ===========================
 
-/*--- Ruta de la sesion actual ---*/
+/*--- Ruta de la sesión actual ---*/ // Temporal
 app.get("/auth/me", autenticarUsuario, (req, res) => {
-    return res.status(200).json({
+
+    const respuesta = {
         usuario: req.user
-    });
+    };
+
+    console.log("\n--- RESPUESTA GET /auth/me ---");
+    console.log(JSON.stringify(respuesta, null, 4));
+
+    return res.status(200).json(respuesta);
 });
 
 /*--- Ruta tan pronto se inicia la API ---*/
@@ -538,11 +544,16 @@ app.get("/", (req, res) => {
     });
 });
 
-/*--- CATEGORIAS DEL USUARIO AUTENTICADO ---*/
-app.get("/categorias", autenticarUsuario, async (req, res, next) => {
+/*--- CANCIONES DEL USUARIO AUTENTICADO ---*/ // Temporal
+app.get("/canciones", autenticarUsuario, async (req, res, next) => {
     try {
-        const categorias = await db.getCategoriasByUsuarioID(req.user.id_usuario);
-        return res.status(200).json(categorias);
+        const canciones = await db.getCancionesByUsuarioID(req.user.id_usuario);
+
+        console.log("\n--- RESPUESTA GET /canciones ---");
+        console.log(JSON.stringify(canciones, null, 4));
+
+        return res.status(200).json(canciones);
+
     } catch (error) {
         next(error);
     }
@@ -568,7 +579,7 @@ app.get("/listas", autenticarUsuario, async (req, res, next) => {
     }
 });
 
-/*--- Obtener canciones de una lista específica ---*/
+/*--- Obtener canciones de una lista específica ---*/ // Temporal
 app.get("/listas/:id/canciones", autenticarUsuario, async (req, res, next) => {
     const idLista = Number(req.params.id);
 
@@ -581,8 +592,7 @@ app.get("/listas/:id/canciones", autenticarUsuario, async (req, res, next) => {
     try {
         const lista = await db.getListaByID(idLista);
 
-        if (!lista || Number(lista.id_usuario) !== req.user.id_usuario) 
-        {
+        if (!lista || Number(lista.id_usuario) !== req.user.id_usuario) {
             return res.status(404).json({
                 error: "La lista no existe o no está disponible."
             });
@@ -590,7 +600,11 @@ app.get("/listas/:id/canciones", autenticarUsuario, async (req, res, next) => {
 
         const canciones = await db.getCancionesByListaID(idLista);
 
+        console.log(`\n--- RESPUESTA GET /listas/${idLista}/canciones ---`);
+        console.log(JSON.stringify(canciones, null, 4));
+
         return res.status(200).json(canciones);
+
     } catch (error) {
         next(error);
     }

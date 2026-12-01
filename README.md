@@ -42,6 +42,7 @@ Ya pueden ignorar esta parte, solo la necesitamos para visualizar algunas cosas,
 ├─ 📁node_modules [Ignorado]<br>
 ├─ 📁server<br>
 │	│<br>
+│	├─ 📁.expo [Ignorado]<br>
 │	├─ 📁node_modules [Ignorado]<br>
 │	├─ .env [Ignorado]<br>
 │	├─ app.js<br>
@@ -52,10 +53,51 @@ Ya pueden ignorar esta parte, solo la necesitamos para visualizar algunas cosas,
 ├─ 📁src<br>
 │	│<br>
 │	├─ 📁app<br>
+│	│	│<br>
+│	│	├─ _layout.tsx<br>
+│	│	├─ agregar-cancion.tsx<br>
+│	│	├─ crear-lista.tsx<br>
+│	│	├─ detalleLista.tsx<br>
+│	│	├─ editar-cancion.tsx<br>
+│	│	├─ index.tsx<br>
+│	│	├─ inicio.tsx<br>
+│	│	├─ instrumentos.tsx<br>
+│	│	├─ mis-canciones.tsx<br>
+│	│	├─ mis-listas.tsx<br>
+│	│	├─ papelera.tsx<br>
+│	│	├─ perfil.tsx<br>
+│	│	└─ registro.tsx<br>
 │	├─ 📁components<br>
+│	│	│<br>
+│	│	├─ AuthInput.tsx<br>
+│	│	├─ Badge.tsx<br>
+│	│	├─ BottomNav.tsx<br>
+│	│	├─ FilaItem.tsx<br>
+│	│	├─ Fondo.tsx<br>
+│	│	├─ form.tsx<br>
+│	│	├─ GradientBox.tsx<br>
+│	│	├─ GradientButton.tsx<br>
+│	│	├─ Header.tsx<br>
+│	│	├─ MenuAgregar.tsx<br>
+│	│	├─ ModalResumen.tsx<br>
+│	│	├─ Pantalla.tsx<br>
+│	│	└─ PerfilButton.tsx<br>
 │	├─ 📁constants<br>
+│	│	│<br>
+│	│	├─ cancionesDemo.ts<br>
+│	│	└─ theme.ts<br>
 │	├─ 📁context<br>
+│	│	│<br>
+│	│	└─ TemaContext.tsx<br>
+│	├─ 📁database [SQLite]<br>
+│	│	│<br>
+│	│	├─ database.js<br>
+│	│	├─ queries.js<br>
+│	│	├─ schema.js<br>
+│	│	└─ sync.js<br>
 │	├─ 📁hooks<br>
+│	│	│<br>
+│	│	└─ useSeleccion.ts<br>
 │	└─ global.css<br>
 ├─ .env [Ignorado]<br>
 ├─ .gitignore<br>

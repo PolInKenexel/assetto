@@ -36,7 +36,7 @@ export async function getCategoriasLocal(idUsuario) {
     `SELECT *
      FROM categorias
      WHERE id_usuario = ?
-        OR id_usuario IS NULL
+        OR (id_usuario IS NULL AND publico = 1)
      ORDER BY tipo, nombre COLLATE NOCASE ASC`,
     idUsuario
   );
