@@ -2,7 +2,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import {
@@ -28,6 +27,23 @@ function tempoValido(texto: string): boolean {
     return Number.isInteger(n) && n > 0 && n <= 65535;
 }
 
+/* ---------- Tonalidades válidas (valores internos) ---------- */
+
+// Mayúsculas, sostenidos con # y menores con M al final.
+// Las primeras 12 son mayores y las últimas 12 son menores.
+const TONALIDADES_VALIDAS = [
+    'DO', 'DO#', 'RE', 'RE#', 'MI', 'FA', 'FA#', 'SOL', 'SOL#', 'LA', 'LA#', 'SI',
+    'DOM', 'DO#M', 'REM', 'RE#M', 'MIM', 'FAM', 'FA#M', 'SOLM', 'SOL#M', 'LAM', 'LA#M', 'SIM',
+];
+
+// Convierte el valor interno a como se muestra: "DO#M" -> "Do#m", "SOL" -> "Sol"
+function formatearTonalidad(valor: string): string {
+    const esMenor = valor.endsWith('M');
+    const base = esMenor ? valor.slice(0, -1) : valor;
+    const bonito = base.charAt(0) + base.slice(1).toLowerCase();
+    return esMenor ? bonito + 'm' : bonito;
+}
+
 export default function EditarCancion() {
     const router = useRouter();
     const c = useColores();
@@ -39,7 +55,6 @@ export default function EditarCancion() {
 
     const [nombre, setNombre] = useState('');
     const [tonalidades, setTonalidades] = useState<string[]>([]);
-    const [nuevaTonalidad, setNuevaTonalidad] = useState('');
     const [tempo, setTempo] = useState('');
 
     const [categorias, setCategorias] = useState<Categoria[]>([]);
@@ -97,7 +112,8 @@ export default function EditarCancion() {
                 } catch {
                     tonos = [];
                 }
-                setTonalidades(tonos);
+                // Solo dejamos las tonalidades que sean válidas (por si hay canciones viejas con valores como "Am")
+                setTonalidades(TONALIDADES_VALIDAS.filter((t) => tonos.includes(t)));
 
                 if (resTodasCats.ok) {
                     const todas: Categoria[] = await resTodasCats.json();
@@ -122,19 +138,12 @@ export default function EditarCancion() {
         cargarDatos();
     }, [id, API_URL, router]);
 
-    const agregarTonalidad = () => {
-        const texto = nuevaTonalidad.trim();
-        if (!texto) return;
-        if (tonalidades.some((t) => t.toLowerCase() === texto.toLowerCase())) {
-            Alert.alert('Esa tonalidad ya está agregada');
-            return;
+    const alternarTonalidad = (valor: string) => {
+        if (tonalidades.includes(valor)) {
+            setTonalidades(tonalidades.filter((t) => t !== valor));
+        } else {
+            setTonalidades([...tonalidades, valor]);
         }
-        setTonalidades([...tonalidades, texto]);
-        setNuevaTonalidad('');
-    };
-
-    const quitarTonalidad = (texto: string) => {
-        setTonalidades(tonalidades.filter((t) => t !== texto));
     };
 
     const alternarSeleccion = (idCat: number) => {
@@ -188,13 +197,16 @@ export default function EditarCancion() {
             return;
         }
         if (tonalidades.length === 0) {
-            Alert.alert('Falta la tonalidad', 'Agrega al menos una tonalidad (ej. G, Am, F#m).');
+            Alert.alert('Falta la tonalidad', 'Elige al menos una tonalidad.');
             return;
         }
         if (!tempoValido(tempo)) {
             Alert.alert('Tempo no válido', 'Escribe un número entero mayor que 0 o déjalo vacío.');
             return;
         }
+
+        // Solo mandamos tonalidades válidas, en el orden oficial
+        const tonalidadesValidas = TONALIDADES_VALIDAS.filter((t) => tonalidades.includes(t));
 
         setGuardando(true);
         try {
@@ -210,7 +222,7 @@ export default function EditarCancion() {
                 headers,
                 body: JSON.stringify({
                     nombre: nombre.trim(),
-                    tonalidades,
+                    tonalidades: tonalidadesValidas,
                     tempo: tempo.trim() === '' ? null : Number(tempo),
                 }),
             });
@@ -266,80 +278,48 @@ export default function EditarCancion() {
                         maxLength={200}
                     />
 
+                    <SeccionTitulo texto="Tonalidades *" />
                     <Text
                         style={{
-                            fontFamily: fuentes.negrita,
-                            fontSize: 11.5,
+                            fontFamily: fuentes.normal,
+                            fontSize: 11,
                             color: c.textoTenue,
-                            marginBottom: 5,
                             marginLeft: 3,
-                        }}
-                    >
-                        Tonalidades *
-                    </Text>
-                    <View
-                        style={{
-                            flexDirection: 'row',
-                            flexWrap: 'wrap',
-                            gap: 8,
-                            padding: 10,
-                            borderWidth: 1.4,
-                            borderColor: c.linea,
-                            borderRadius: 12,
-                            backgroundColor: c.superficie2,
                             marginBottom: 8,
                         }}
                     >
-                        {tonalidades.map((t) => (
-                            <TouchableOpacity
+                        Mayores
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                        {TONALIDADES_VALIDAS.slice(0, 12).map((t) => (
+                            <Chip
                                 key={t}
-                                onPress={() => quitarTonalidad(t)}
-                                style={{
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 7,
-                                    paddingHorizontal: 10,
-                                    paddingVertical: 7,
-                                    borderRadius: 10,
-                                    backgroundColor: c.azulTenue,
-                                }}
-                            >
-                                <Text style={{ fontFamily: fuentes.extra, fontSize: 12, color: c.azul }}>{t}</Text>
-                                <Ionicons name="close" size={12} color={c.azul} />
-                            </TouchableOpacity>
-                        ))}
-                        {tonalidades.length === 0 && (
-                            <Text style={{ fontFamily: fuentes.normal, fontSize: 12, color: c.textoTenue }}>
-                                Aún no hay tonalidades
-                            </Text>
-                        )}
-                    </View>
-
-                    <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
-                        <View style={{ flex: 1 }}>
-                            <Campo
-                                etiqueta="Agregar tonalidad"
-                                value={nuevaTonalidad}
-                                onChangeText={setNuevaTonalidad}
-                                placeholder="G"
-                                maxLength={10}
+                                texto={formatearTonalidad(t)}
+                                activo={tonalidades.includes(t)}
+                                onPress={() => alternarTonalidad(t)}
                             />
-                        </View>
-                        <TouchableOpacity
-                            onPress={agregarTonalidad}
-                            style={{
-                                marginTop: 21,
-                                backgroundColor: c.azul,
-                                paddingHorizontal: 16,
-                                height: 46,
-                                borderRadius: 12,
-                                justifyContent: 'center',
-                            }}
-                        >
-                            <Text style={{ fontFamily: fuentes.extra, fontSize: 12.5, color: '#FFFFFF' }}>
-                                Agregar
-                            </Text>
-                        </TouchableOpacity>
+                        ))}
+                    </View>
+                    <Text
+                        style={{
+                            fontFamily: fuentes.normal,
+                            fontSize: 11,
+                            color: c.textoTenue,
+                            marginLeft: 3,
+                            marginBottom: 8,
+                        }}
+                    >
+                        Menores
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+                        {TONALIDADES_VALIDAS.slice(12).map((t) => (
+                            <Chip
+                                key={t}
+                                texto={formatearTonalidad(t)}
+                                activo={tonalidades.includes(t)}
+                                onPress={() => alternarTonalidad(t)}
+                            />
+                        ))}
                     </View>
 
                     <Campo
