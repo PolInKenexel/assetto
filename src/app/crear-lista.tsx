@@ -22,6 +22,30 @@ import {
   Filtros,
 } from '../constants/cancionesDemo';
 
+/* ---------- Tonalidades válidas (valores internos) ---------- */
+
+// Mayúsculas, sostenidos con # y menores con M al final.
+const TONALIDADES_VALIDAS = [
+  'DO', 'DO#', 'RE', 'RE#', 'MI', 'FA', 'FA#', 'SOL', 'SOL#', 'LA', 'LA#', 'SI',
+  'DOM', 'DO#M', 'REM', 'RE#M', 'MIM', 'FAM', 'FA#M', 'SOLM', 'SOL#M', 'LAM', 'LA#M', 'SIM',
+];
+
+// Convierte el valor interno a como se muestra: "DO#M" -> "Do#m", "SOL" -> "Sol"
+// Si el valor no es una tonalidad válida (ej. "Todas"), lo deja igual.
+function formatearTonalidad(valor: string): string {
+  if (!TONALIDADES_VALIDAS.includes(valor)) return valor;
+  const esMenor = valor.endsWith('M');
+  const base = esMenor ? valor.slice(0, -1) : valor;
+  const bonito = base.charAt(0) + base.slice(1).toLowerCase();
+  return esMenor ? bonito + 'm' : bonito;
+}
+
+// Hace lo contrario: "Do#m" -> "DO#M" (para el filtro)
+function tonalidadInterna(texto: string): string {
+  const encontrada = TONALIDADES_VALIDAS.find((t) => formatearTonalidad(t) === texto);
+  return encontrada ? encontrada : texto;
+}
+
 interface CancionBD {
   id_cancion: number;
   nombre: string;
@@ -113,7 +137,8 @@ export default function CrearLista() {
           });
 
           setCancionesDB(cancionesMapeadas);
-          setMisTonalidades(Array.from(tonosUnicos).sort());
+          // Las tonalidades del filtro salen en el orden oficial (Do, Do#, Re... y luego las menores)
+          setMisTonalidades(TONALIDADES_VALIDAS.filter((t) => tonosUnicos.has(t)));
         }
       } catch (error) {
         console.error('Error al obtener datos:', error);
@@ -204,7 +229,13 @@ export default function CrearLista() {
       {/* Aquí le pasamos las variables dinámicas misCategorias y misTonalidades en vez de las de prueba */}
       <FilaFiltro titulo="Categoría" opciones={misCategorias} valor={filtros.categoria} onChange={(v) => cambiar('categoria', v)} />
       <FilaFiltro titulo="Instrumento" opciones={INSTRUMENTOS} valor={filtros.instrumento} onChange={(v) => cambiar('instrumento', v)} />
-      <FilaFiltro titulo="Tonalidad" opciones={misTonalidades} valor={filtros.tonalidad} onChange={(v) => cambiar('tonalidad', v)} />
+      {/* En pantalla se ve "Do#m", pero el filtro trabaja con el valor interno "DO#M" */}
+      <FilaFiltro
+        titulo="Tonalidad"
+        opciones={misTonalidades.map(formatearTonalidad)}
+        valor={formatearTonalidad(filtros.tonalidad)}
+        onChange={(v) => cambiar('tonalidad', tonalidadInterna(v))}
+      />
 
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <View style={{ flex: 1 }}>
@@ -264,7 +295,7 @@ export default function CrearLista() {
                 </Text>
               </View>
 
-              <Tonalidades lista={cancion.tonalidades} />
+              <Tonalidades lista={cancion.tonalidades.map(formatearTonalidad)} />
             </TouchableOpacity>
           );
         })
