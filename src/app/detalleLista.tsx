@@ -95,7 +95,7 @@ function IconoArrastre({ color }: { color: string }) {
   );
 }
 
-// Fila individual de canción con soporte de arrastre (drag & drop) solo desde el handle
+// Fila individual de canción con soporte de arrastre (drag & drop) y selección múltiple
 function FilaCancionDraggable({
   cancion,
   posicion,
@@ -103,11 +103,14 @@ function FilaCancionDraggable({
   vistaAgrupada,
   estaArrastrandose,
   esDestinoOrden,
+  modoSeleccion,
+  estaSeleccionada,
   onRegistrarRef,
   onIniciarArrastre,
   onMoverArrastre,
   onSoltarArrastre,
   onPressCancion,
+  onLongPressCancion,
 }: {
   cancion: CancionLista;
   posicion: number;
@@ -115,11 +118,14 @@ function FilaCancionDraggable({
   vistaAgrupada: boolean;
   estaArrastrandose: boolean;
   esDestinoOrden: boolean;
+  modoSeleccion: boolean;
+  estaSeleccionada: boolean;
   onRegistrarRef: (idCancion: number, ref: NodoMedible | null) => void;
   onIniciarArrastre: (cancion: CancionLista, pageX: number, pageY: number) => void;
   onMoverArrastre: (pageX: number, pageY: number, dx: number, dy: number) => void;
   onSoltarArrastre: () => void;
   onPressCancion: (cancion: CancionLista) => void;
+  onLongPressCancion: (cancion: CancionLista) => void;
 }) {
   const styles = useMemo(() => crearEstilosFila(c), [c]);
   const tonos = useMemo(() => parsearTonalidades(cancion.tonalidades), [cancion.tonalidades]);
@@ -180,13 +186,23 @@ function FilaCancionDraggable({
         styles.container,
         estaArrastrandose && styles.filaFantasma,
         esDestinoOrden && styles.filaDestinoOrden,
+        estaSeleccionada && styles.filaSeleccionada,
       ]}
     >
-      {/* Área clickeable que permite scroll normal sin interferir */}
+      {/* Área clickeable que permite scroll normal y selección con longPress */}
       <Pressable
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
         onPress={() => onPressCancion(cancion)}
+        onLongPress={() => onLongPressCancion(cancion)}
       >
+        {modoSeleccion && (
+          <Ionicons
+            name={estaSeleccionada ? 'checkbox' : 'square-outline'}
+            size={22}
+            color={estaSeleccionada ? c.naranja : c.textoGris}
+          />
+        )}
+
         <View style={styles.numeroCirculo}>
           <Text style={styles.numeroTexto}>{posicion}</Text>
         </View>
@@ -231,20 +247,22 @@ function FilaCancionDraggable({
         </View>
       </Pressable>
 
-      {/* Handle de 6 puntos: único elemento que captura el arrastre */}
-      <View
-        style={styles.dragHandle}
-        hitSlop={{ top: 12, bottom: 12, left: 16, right: 16 }}
-        onStartShouldSetResponderCapture={() => true}
-        onMoveShouldSetResponderCapture={() => true}
-        onResponderTerminationRequest={() => false}
-        onResponderGrant={alIniciarHandle}
-        onResponderMove={alMoverHandle}
-        onResponderRelease={alSoltarHandle}
-        onResponderTerminate={alSoltarHandle}
-      >
-        <IconoArrastre color={c.textoGris} />
-      </View>
+      {/* Handle de 6 puntos: oculto en modo selección para evitar conflictos */}
+      {!modoSeleccion && (
+        <View
+          style={styles.dragHandle}
+          hitSlop={{ top: 12, bottom: 12, left: 16, right: 16 }}
+          onStartShouldSetResponderCapture={() => true}
+          onMoveShouldSetResponderCapture={() => true}
+          onResponderTerminationRequest={() => false}
+          onResponderGrant={alIniciarHandle}
+          onResponderMove={alMoverHandle}
+          onResponderRelease={alSoltarHandle}
+          onResponderTerminate={alSoltarHandle}
+        >
+          <IconoArrastre color={c.textoGris} />
+        </View>
+      )}
     </View>
   );
 }
@@ -261,6 +279,11 @@ export default function DetalleLista() {
   const [canciones, setCanciones] = useState<CancionLista[]>([]);
   const [cargando, setCargando] = useState(true);
   const [sincronizando, setSincronizando] = useState(false);
+
+  // Selección múltiple para quitar canciones de esta lista
+  const [seleccionadas, setSeleccionadas] = useState<number[]>([]);
+  const [quitando, setQuitando] = useState(false);
+  const modoSeleccion = seleccionadas.length > 0;
 
   // Alternar entre vista agrupada (Mockup 4b) y vista de lista compacta (Mockup 4c)
   const [vistaAgrupada, setVistaAgrupada] = useState(true);
@@ -378,8 +401,111 @@ export default function DetalleLista() {
 
   useFocusEffect(
     useCallback(() => {
+      setSeleccionadas([]);
       cargarDetalle();
     }, [cargarDetalle])
+  );
+
+  // Lógica de selección múltiple para quitar de la lista
+  const alternarSeleccion = useCallback((idCancion: number) => {
+    setSeleccionadas((prev) =>
+      prev.includes(idCancion) ? prev.filter((id) => id !== idCancion) : [...prev, idCancion]
+    );
+  }, []);
+
+  const seleccionarTodas = () => {
+    const ids = canciones.map((c) => Number(c.id_cancion));
+    const todasMarcadas = ids.length > 0 && ids.every((id) => seleccionadas.includes(id));
+    setSeleccionadas(todasMarcadas ? [] : ids);
+  };
+
+  const confirmarQuitarSeleccionadas = () => {
+    if (seleccionadas.length === 0) return;
+    const plural = seleccionadas.length > 1;
+
+    Alert.alert(
+      plural ? 'Quitar canciones de la lista' : 'Quitar canción de la lista',
+      plural
+        ? `¿Quieres quitar las ${seleccionadas.length} canciones seleccionadas de esta lista? Seguirán guardadas en tu repertorio.`
+        : '¿Quieres quitar esta canción de la lista? Seguirá guardada en tu repertorio.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Quitar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setQuitando(true);
+              const token = await obtenerToken();
+              if (!token) return;
+
+              const headers = {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              };
+
+              const resultados = await Promise.all(
+                seleccionadas.map(async (idCancion) => {
+                  const res = await fetch(
+                    `${API_URL}/listas/${idLista}/canciones/${idCancion}`,
+                    {
+                      method: 'PATCH',
+                      headers,
+                      body: JSON.stringify({ incluida: false }),
+                    }
+                  );
+                  return { idCancion, ok: res.ok };
+                })
+              );
+
+              const quitadasOk = new Set(
+                resultados.filter((r) => r.ok).map((r) => r.idCancion)
+              );
+
+              if (quitadasOk.size > 0) {
+                setCanciones((prev) =>
+                  prev.filter((c) => !quitadasOk.has(Number(c.id_cancion)))
+                );
+              }
+
+              const fallidas = resultados.filter((r) => !r.ok).length;
+              if (fallidas > 0) {
+                Alert.alert(
+                  'Aviso',
+                  `No se ${fallidas === 1 ? 'pudo quitar 1 canción' : `pudieron quitar ${fallidas} canciones`} de la lista.`
+                );
+              }
+
+              setSeleccionadas([]);
+            } catch (error) {
+              console.error('Error al quitar canciones de la lista:', error);
+              Alert.alert('Error de red', 'No se pudo conectar con el servidor.');
+            } finally {
+              setQuitando(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const manejarPressCancion = useCallback(
+    (item: CancionLista) => {
+      if (modoSeleccion) {
+        alternarSeleccion(Number(item.id_cancion));
+      } else {
+        setCancionResumen(item);
+        setModalResumenVisible(true);
+      }
+    },
+    [alternarSeleccion, modoSeleccion]
+  );
+
+  const manejarLongPressCancion = useCallback(
+    (item: CancionLista) => {
+      alternarSeleccion(Number(item.id_cancion));
+    },
+    [alternarSeleccion]
   );
 
   // Grupos existentes en las canciones + grupos creados en la sesión
@@ -872,26 +998,60 @@ export default function DetalleLista() {
           <ActivityIndicator size="large" color={colores.azul} style={{ marginTop: 60 }} />
         ) : (
           <>
-            {/* Subtítulo: conteo real + "Mantén y arrastra" / "Editar grupos" */}
-            <View style={styles.headerSecundario}>
-              <Text style={styles.subtitulo}>
-                {canciones.length} {canciones.length === 1 ? 'canción' : 'canciones'} ·{' '}
-                {gruposActivos.length} {gruposActivos.length === 1 ? 'grupo' : 'grupos'}
-              </Text>
+            {modoSeleccion ? (
+              <View style={styles.barraSeleccion}>
+                <Text style={styles.barraConteo}>
+                  {seleccionadas.length}{' '}
+                  {seleccionadas.length === 1 ? 'seleccionada' : 'seleccionadas'}
+                </Text>
 
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                {sincronizando && <ActivityIndicator size="small" color={colores.azul} />}
-                {gruposActivos.length > 0 ? (
-                  <TouchableOpacity onPress={() => setVistaAgrupada(!vistaAgrupada)}>
-                    <Text style={styles.destaque}>
-                      {vistaAgrupada ? 'Mantén y arrastra · Vista compacta' : 'Editar grupos'}
-                    </Text>
+                <View style={styles.barraAcciones}>
+                  <TouchableOpacity onPress={seleccionarTodas} disabled={quitando}>
+                    <Text style={styles.barraTodas}>Todas</Text>
                   </TouchableOpacity>
-                ) : (
-                  <Text style={styles.destaque}>Mantén y arrastra</Text>
-                )}
+
+                  <TouchableOpacity onPress={() => setSeleccionadas([])} disabled={quitando}>
+                    <Text style={styles.barraCancelar}>Cancelar</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    onPress={confirmarQuitarSeleccionadas}
+                    disabled={quitando}
+                    style={styles.btnQuitarBarra}
+                  >
+                    {quitando ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <>
+                        <Ionicons name="remove-circle-outline" size={14} color="#FFFFFF" />
+                        <Text style={styles.btnQuitarTexto}>Quitar</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
+            ) : (
+              /* Subtítulo: conteo real + "Mantén y arrastra" / "Editar grupos" */
+              <View style={styles.headerSecundario}>
+                <Text style={styles.subtitulo}>
+                  {canciones.length} {canciones.length === 1 ? 'canción' : 'canciones'} ·{' '}
+                  {gruposActivos.length} {gruposActivos.length === 1 ? 'grupo' : 'grupos'}
+                </Text>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  {sincronizando && <ActivityIndicator size="small" color={colores.azul} />}
+                  {gruposActivos.length > 0 ? (
+                    <TouchableOpacity onPress={() => setVistaAgrupada(!vistaAgrupada)}>
+                      <Text style={styles.destaque}>
+                        {vistaAgrupada ? 'Mantén y arrastra · Vista compacta' : 'Editar grupos'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <Text style={styles.destaque}>Mantén y arrastra</Text>
+                  )}
+                </View>
+              </View>
+            )}
 
             {canciones.length === 0 ? (
               <View style={styles.vacioCaja}>
@@ -960,14 +1120,14 @@ export default function DetalleLista() {
                             vistaAgrupada={true}
                             estaArrastrandose={idCancionArrastrada === cancion.id_cancion}
                             esDestinoOrden={cancionDestinoOrdenId === cancion.id_cancion}
+                            modoSeleccion={modoSeleccion}
+                            estaSeleccionada={seleccionadas.includes(Number(cancion.id_cancion))}
                             onRegistrarRef={registrarRefFila}
                             onIniciarArrastre={iniciarArrastre}
                             onMoverArrastre={moverArrastre}
                             onSoltarArrastre={soltarArrastre}
-                            onPressCancion={(item) => {
-                              setCancionResumen(item);
-                              setModalResumenVisible(true);
-                            }}
+                            onPressCancion={manejarPressCancion}
+                            onLongPressCancion={manejarLongPressCancion}
                           />
                         );
                       })}
@@ -1014,14 +1174,14 @@ export default function DetalleLista() {
                             vistaAgrupada={false}
                             estaArrastrandose={idCancionArrastrada === cancion.id_cancion}
                             esDestinoOrden={cancionDestinoOrdenId === cancion.id_cancion}
+                            modoSeleccion={modoSeleccion}
+                            estaSeleccionada={seleccionadas.includes(Number(cancion.id_cancion))}
                             onRegistrarRef={registrarRefFila}
                             onIniciarArrastre={iniciarArrastre}
                             onMoverArrastre={moverArrastre}
                             onSoltarArrastre={soltarArrastre}
-                            onPressCancion={(item) => {
-                              setCancionResumen(item);
-                              setModalResumenVisible(true);
-                            }}
+                            onPressCancion={manejarPressCancion}
+                            onLongPressCancion={manejarLongPressCancion}
                           />
                         );
                       })}
@@ -1055,20 +1215,20 @@ export default function DetalleLista() {
                   vistaAgrupada={false}
                   estaArrastrandose={idCancionArrastrada === cancion.id_cancion}
                   esDestinoOrden={cancionDestinoOrdenId === cancion.id_cancion}
+                  modoSeleccion={modoSeleccion}
+                  estaSeleccionada={seleccionadas.includes(Number(cancion.id_cancion))}
                   onRegistrarRef={registrarRefFila}
                   onIniciarArrastre={iniciarArrastre}
                   onMoverArrastre={moverArrastre}
                   onSoltarArrastre={soltarArrastre}
-                  onPressCancion={(item) => {
-                    setCancionResumen(item);
-                    setModalResumenVisible(true);
-                  }}
+                  onPressCancion={manejarPressCancion}
+                  onLongPressCancion={manejarLongPressCancion}
                 />
               ))
             )}
 
             {/* Zona de arrastre "+ Arrastra aquí para crear el Grupo X" (Mockup 4b) */}
-            {siguienteGrupoDisponible && canciones.length > 0 && (
+            {!modoSeleccion && siguienteGrupoDisponible && canciones.length > 0 && (
               <View
                 ref={(r) => registrarRefZona('NUEVO_GRUPO', r as unknown as NodoMedible | null)}
                 collapsable={false}
@@ -1359,6 +1519,11 @@ const crearEstilosFila = (c: Tema) =>
       borderBottomWidth: 1,
       borderBottomColor: c.separador,
     },
+    filaSeleccionada: {
+      backgroundColor: 'rgba(240, 117, 42, 0.10)',
+      borderRadius: 10,
+      paddingHorizontal: 8,
+    },
     filaFantasma: {
       opacity: 0.25,
     },
@@ -1478,6 +1643,51 @@ const crearEstilos = (c: Tema) =>
       borderColor: c.borde,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    barraSeleccion: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 8,
+      paddingHorizontal: 10,
+      marginBottom: 10,
+      borderWidth: 1,
+      borderColor: c.borde,
+      borderRadius: 12,
+      backgroundColor: c.campo,
+    },
+    barraConteo: {
+      fontWeight: '700',
+      fontSize: 12.5,
+      color: c.texto,
+    },
+    barraAcciones: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    barraTodas: {
+      fontWeight: '700',
+      fontSize: 12,
+      color: c.azul,
+    },
+    barraCancelar: {
+      fontSize: 12,
+      color: c.textoGris,
+    },
+    btnQuitarBarra: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: c.naranja,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+    },
+    btnQuitarTexto: {
+      color: '#FFFFFF',
+      fontWeight: '700',
+      fontSize: 12,
     },
     headerSecundario: {
       flexDirection: 'row',

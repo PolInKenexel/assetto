@@ -6,6 +6,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -33,17 +34,22 @@ import {
   TONALIDADES,
   filtrarCanciones,
 } from '../constants/cancionesDemo';
+import { useTema } from '../context/TemaContext';
+import { useSeleccion } from '../hooks/useSeleccion';
 
 type NombreFiltro = 'categoria' | 'tonalidad' | 'bpm' | 'instrumento';
 
 export default function MisCanciones() {
   const router = useRouter();
   const c = useColores();
+  const { colores: tema } = useTema();
+  const seleccion = useSeleccion();
 
   const [cancionesDB, setCancionesDB] = useState<any[]>([]);
   const [categoriasUsuario, setCategoriasUsuario] = useState<string[]>([]);
   const [instrumentosUsuario, setInstrumentosUsuario] = useState<string[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [eliminando, setEliminando] = useState(false);
   const [filtros, setFiltros] = useState<Filtros>(FILTROS_VACIOS);
   const [abierto, setAbierto] = useState<NombreFiltro | null>(null);
 
@@ -51,6 +57,7 @@ export default function MisCanciones() {
   const [cancionSeleccionada, setCancionSeleccionada] = useState<any>(null);
   const [modalVisible, setModalVisible] = useState(false);
 
+  const modoSeleccion = seleccion.seleccion.length > 0;
   const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
   const obtenerDatos = useCallback(async () => {
@@ -123,15 +130,15 @@ export default function MisCanciones() {
     } finally {
       setCargando(false);
     }
-  }, [API_URL]);
+  }, [API_URL, router]);
 
   useFocusEffect(
     useCallback(() => {
+      seleccion.limpiar();
       obtenerDatos();
     }, [obtenerDatos])
   );
 
-  // Construimos las opciones dinámicas de filtro combinando las canciones del usuario, la BD y las predeterminadas
   const opcionesCategorias = useMemo(() => {
     const set = new Set<string>();
     cancionesDB.forEach((x) => x.categorias?.forEach((cat: string) => set.add(cat)));
@@ -163,6 +170,21 @@ export default function MisCanciones() {
 
   const canciones = filtrarCanciones(cancionesDB, filtros);
 
+  const todasSeleccionadas =
+    canciones.length > 0 && canciones.every((x) => seleccion.estaSeleccionado(x.id_cancion));
+
+  const alternarTodas = () => {
+    if (todasSeleccionadas) {
+      seleccion.limpiar();
+    } else {
+      canciones.forEach((x) => {
+        if (!seleccion.estaSeleccionado(x.id_cancion)) {
+          seleccion.alternar(x.id_cancion);
+        }
+      });
+    }
+  };
+
   const hayBpm = filtros.bpmMin !== '' || filtros.bpmMax !== '';
   const textoBpm = `BPM: ${filtros.bpmMin || '…'}–${filtros.bpmMax || '…'}`;
 
@@ -186,13 +208,77 @@ export default function MisCanciones() {
     setAbierto(null);
   };
 
+  const confirmarEliminarSeleccionadas = () => {
+    const total = seleccion.seleccion.length;
+    if (total === 0) return;
+
+    Alert.alert(
+      total > 1 ? 'Enviar canciones a la papelera' : 'Enviar canción a la papelera',
+      total > 1
+        ? `¿Quieres mover las ${total} canciones seleccionadas a la papelera?`
+        : '¿Quieres mover esta canción a la papelera?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setEliminando(true);
+              const token = await AsyncStorage.getItem('userToken');
+              if (!token) {
+                router.replace('/');
+                return;
+              }
+
+              const resultados = await Promise.all(
+                seleccion.seleccion.map(async (id) => {
+                  const res = await fetch(`${API_URL}/canciones/${id}`, {
+                    method: 'DELETE',
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  return { id, ok: res.ok };
+                })
+              );
+
+              const eliminadasOk = new Set(
+                resultados.filter((r) => r.ok).map((r) => Number(r.id))
+              );
+
+              if (eliminadasOk.size > 0) {
+                setCancionesDB((prev) =>
+                  prev.filter((x) => !eliminadasOk.has(Number(x.id_cancion)))
+                );
+              }
+
+              const fallidas = resultados.filter((r) => !r.ok).length;
+              if (fallidas > 0) {
+                Alert.alert(
+                  'Aviso',
+                  `No se ${fallidas === 1 ? 'pudo eliminar 1 canción' : `pudieron eliminar ${fallidas} canciones`}.`
+                );
+              }
+
+              seleccion.limpiar();
+            } catch (error) {
+              console.error('Error al eliminar canciones:', error);
+              Alert.alert('Error de red', 'No se pudo conectar con el servidor.');
+            } finally {
+              setEliminando(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const colores = [
     ['#24509E', '#F0752A'],
     ['#142C57', '#E8973F'],
     ['#3A6FC4', '#F2A65A'],
   ];
 
-  const fab = (
+  const fab = modoSeleccion ? null : (
     <Pressable
       style={[styles.fab, { backgroundColor: c.naranja, shadowColor: c.naranja }]}
       onPress={() => router.push('/agregar-cancion')}
@@ -309,36 +395,92 @@ export default function MisCanciones() {
         <ActivityIndicator size="large" color={c.azul} style={{ marginTop: 40 }} />
       ) : (
         <>
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 8,
-            }}
-          >
-            <SeccionTitulo
-              texto={`${canciones.length} ${canciones.length === 1 ? 'canción' : 'canciones'}`}
-            />
-            {hayFiltrosActivos && (
-              <TouchableOpacity onPress={limpiarTodosLosFiltros} style={{ marginBottom: 10 }}>
-                <Text
-                  style={{
-                    fontFamily: fuentes.negrita,
-                    fontWeight: '700',
-                    fontSize: 11.5,
-                    color: c.azul,
-                  }}
-                >
-                  Limpiar filtros
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
+          {modoSeleccion ? (
+            <View
+              style={[
+                styles.barraAcciones,
+                { backgroundColor: tema.campo, borderColor: tema.borde },
+              ]}
+            >
+              <Text style={[styles.seleccionTexto, { color: tema.texto }]}>
+                {seleccion.seleccion.length} seleccionado
+                {seleccion.seleccion.length > 1 ? 's' : ''}
+              </Text>
+              {eliminando ? (
+                <ActivityIndicator size="small" color={tema.azul} />
+              ) : (
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                  <TouchableOpacity
+                    style={[styles.botonAccionBar, { backgroundColor: tema.azul }]}
+                    onPress={alternarTodas}
+                  >
+                    <Ionicons
+                      name={todasSeleccionadas ? 'checkbox-outline' : 'checkmark-done'}
+                      size={14}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.botonAccionBarTexto}>
+                      {todasSeleccionadas ? 'Ninguna' : 'Todas'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.botonAccionBar, { backgroundColor: tema.borde }]}
+                    onPress={seleccion.limpiar}
+                  >
+                    <Text style={[styles.botonAccionBarTexto, { color: tema.texto }]}>
+                      Cancelar
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.botonAccionBar, { backgroundColor: tema.naranja }]}
+                    onPress={confirmarEliminarSeleccionadas}
+                  >
+                    <Ionicons name="trash-outline" size={14} color="#FFFFFF" />
+                    <Text style={styles.botonAccionBarTexto}>Eliminar</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          ) : (
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 8,
+              }}
+            >
+              <SeccionTitulo
+                texto={`${canciones.length} ${canciones.length === 1 ? 'canción' : 'canciones'}`}
+              />
+              {hayFiltrosActivos && (
+                <TouchableOpacity onPress={limpiarTodosLosFiltros} style={{ marginBottom: 10 }}>
+                  <Text
+                    style={{
+                      fontFamily: fuentes.negrita,
+                      fontWeight: '700',
+                      fontSize: 11.5,
+                      color: c.azul,
+                    }}
+                  >
+                    Limpiar filtros
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {cancionesDB.length === 0 ? (
             <View style={styles.vacioCaja}>
-              <Text style={{ fontFamily: fuentes.normal, fontSize: 13, color: c.textoTenue, textAlign: 'center', marginBottom: 14 }}>
+              <Text
+                style={{
+                  fontFamily: fuentes.normal,
+                  fontSize: 13,
+                  color: c.textoTenue,
+                  textAlign: 'center',
+                  marginBottom: 14,
+                }}
+              >
                 Aún no tienes canciones registradas en tu repertorio.
               </Text>
               <TouchableOpacity
@@ -351,7 +493,15 @@ export default function MisCanciones() {
             </View>
           ) : canciones.length === 0 ? (
             <View style={styles.vacioCaja}>
-              <Text style={{ fontFamily: fuentes.normal, fontSize: 13, color: c.textoTenue, textAlign: 'center', marginBottom: 12 }}>
+              <Text
+                style={{
+                  fontFamily: fuentes.normal,
+                  fontSize: 13,
+                  color: c.textoTenue,
+                  textAlign: 'center',
+                  marginBottom: 12,
+                }}
+              >
                 Ninguna canción coincide con los filtros seleccionados.
               </Text>
               <TouchableOpacity
@@ -363,6 +513,7 @@ export default function MisCanciones() {
             </View>
           ) : (
             canciones.map((cancion, i) => {
+              const marcada = seleccion.estaSeleccionado(cancion.id_cancion);
               const etiquetasExtra = [
                 ...(cancion.categorias || []),
                 ...(cancion.instrumentos || []),
@@ -373,13 +524,14 @@ export default function MisCanciones() {
                   key={cancion.id_cancion}
                   activeOpacity={0.7}
                   onPress={() => {
-                    setCancionSeleccionada(cancion);
-                    setModalVisible(true);
+                    if (modoSeleccion) {
+                      seleccion.alternar(cancion.id_cancion);
+                    } else {
+                      setCancionSeleccionada(cancion);
+                      setModalVisible(true);
+                    }
                   }}
-                  onLongPress={() => {
-                    setCancionSeleccionada(cancion);
-                    setModalVisible(true);
-                  }}
+                  onLongPress={() => seleccion.alternar(cancion.id_cancion)}
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
@@ -403,6 +555,7 @@ export default function MisCanciones() {
                   >
                     <Ionicons name="musical-note" size={16} color="rgba(255,255,255,0.85)" />
                   </LinearGradient>
+
                   <View style={{ flex: 1 }}>
                     <Text
                       numberOfLines={1}
@@ -428,9 +581,25 @@ export default function MisCanciones() {
                       {etiquetasExtra.length > 0 ? ` · ${etiquetasExtra.join(' · ')}` : ''}
                     </Text>
                   </View>
-                  <Tonalidades
-                    lista={Array.isArray(cancion.tonalidades) ? cancion.tonalidades : []}
-                  />
+
+                  {modoSeleccion ? (
+                    <View
+                      style={[
+                        styles.circulo,
+                        { borderColor: tema.borde },
+                        marcada && {
+                          backgroundColor: tema.naranja,
+                          borderColor: tema.naranja,
+                        },
+                      ]}
+                    >
+                      {marcada && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
+                    </View>
+                  ) : (
+                    <Tonalidades
+                      lista={Array.isArray(cancion.tonalidades) ? cancion.tonalidades : []}
+                    />
+                  )}
                 </TouchableOpacity>
               );
             })
@@ -451,6 +620,43 @@ export default function MisCanciones() {
 }
 
 const styles = StyleSheet.create({
+  barraAcciones: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 16,
+  },
+  seleccionTexto: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  botonAccionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 9,
+  },
+  botonAccionBarTexto: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  circulo: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   vacioCaja: {
     alignItems: 'center',
     marginTop: 28,

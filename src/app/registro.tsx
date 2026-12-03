@@ -2,36 +2,88 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import AuthInput from '../components/AuthInput';
 import Fondo from '../components/Fondo';
 import GradientButton from '../components/GradientButton';
 import { Tema } from '../constants/theme';
 import { useTema } from '../context/TemaContext';
 
+function obtenerBytesUtf8(texto: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(texto).length;
+  }
+  return unescape(encodeURIComponent(texto)).length;
+}
+
 export default function Registro() {
   const router = useRouter();
   const { colores } = useTema();
   const styles = useMemo(() => crearEstilos(colores), [colores]);
-  
+
   const [nombre, setNombre] = useState('');
   const [apellido, setApellido] = useState('');
   const [correo, setCorreo] = useState('');
   const [contrasena, setContrasena] = useState('');
   const [confirmar, setConfirmar] = useState('');
+  const [enviando, setEnviando] = useState(false);
 
   const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
+  const volver = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/');
+    }
+  };
+
   const registrarse = async () => {
-    if (!nombre || !apellido || !correo || !contrasena) {
+    if (enviando) return;
+
+    const nombreLimpio = nombre.trim();
+    const apellidoLimpio = apellido.trim();
+    const correoLimpio = correo.trim().toLowerCase();
+
+    if (!nombreLimpio || !apellidoLimpio || !correoLimpio || !contrasena || !confirmar) {
       Alert.alert('Faltan datos', 'Completa todos los campos.');
       return;
     }
-    
+
+    const correoValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correoLimpio);
+    if (!correoValido) {
+      Alert.alert('Correo no válido', 'Escribe una dirección de correo válida.');
+      return;
+    }
+
+    if (contrasena.length < 12 || obtenerBytesUtf8(contrasena) > 72) {
+      Alert.alert(
+        'Contraseña no válida',
+        'La contraseña debe tener al menos 12 caracteres y no superar los 72 bytes.'
+      );
+      return;
+    }
+
     if (contrasena !== confirmar) {
       Alert.alert('Error', 'Las contraseñas no coinciden.');
       return;
     }
+
+    if (!API_URL) {
+      Alert.alert('Configuración', 'Falta configurar EXPO_PUBLIC_API_URL.');
+      return;
+    }
+
+    setEnviando(true);
 
     try {
       const response = await fetch(`${API_URL}/auth/register`, {
@@ -40,30 +92,36 @@ export default function Registro() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          nombre: nombre,
-          apellido: apellido,
-          email: correo,
+          nombre: nombreLimpio,
+          apellido: apellidoLimpio,
+          email: correoLimpio,
           password: contrasena,
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        Alert.alert('Error de registro', data.error || 'Ocurrió un problema');
+        Alert.alert('Error de registro', data.error || 'No se pudo completar el registro.');
         return;
       }
 
-      // Guardar el token devuelto por el servidor e iniciar sesión automáticamente
+      if (!data.token) {
+        Alert.alert('Aviso', 'Cuenta creada, pero no se recibió sesión. Inicia sesión.');
+        router.replace('/');
+        return;
+      }
+
       await AsyncStorage.setItem('userToken', data.token);
       router.replace('/inicio');
-
     } catch (error) {
       console.error('Error al registrar usuario:', error);
       Alert.alert(
         'Error de red',
-        'No se pudo conectar al servidor. Verifica que tu IP sea correcta y el servidor esté corriendo.'
+        'No se pudo conectar al servidor. Verifica tu conexión y que el servidor esté corriendo.'
       );
+    } finally {
+      setEnviando(false);
     }
   };
 
@@ -71,7 +129,7 @@ export default function Registro() {
     <View style={{ flex: 1 }}>
       <Fondo />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <Pressable style={styles.back} onPress={() => router.back()}>
+        <Pressable style={styles.back} onPress={volver} disabled={enviando}>
           <Text style={styles.backText}>‹</Text>
         </Pressable>
 
@@ -81,8 +139,20 @@ export default function Registro() {
           resizeMode="contain"
         />
 
-        <AuthInput label="Nombre" value={nombre} onChangeText={setNombre} placeholder="Nombre" />
-        <AuthInput label="Apellido" value={apellido} onChangeText={setApellido} placeholder="Apellido" />
+        <AuthInput
+          label="Nombre"
+          value={nombre}
+          onChangeText={setNombre}
+          placeholder="Nombre"
+          editable={!enviando}
+        />
+        <AuthInput
+          label="Apellido"
+          value={apellido}
+          onChangeText={setApellido}
+          placeholder="Apellido"
+          editable={!enviando}
+        />
         <AuthInput
           label="Correo"
           value={correo}
@@ -90,6 +160,8 @@ export default function Registro() {
           placeholder="username@email.com"
           keyboardType="email-address"
           autoCapitalize="none"
+          autoCorrect={false}
+          editable={!enviando}
         />
         <AuthInput
           label="Contraseña"
@@ -97,6 +169,7 @@ export default function Registro() {
           onChangeText={setContrasena}
           placeholder="••••••••••••"
           secureTextEntry
+          editable={!enviando}
         />
         <AuthInput
           label="Confirmar contraseña"
@@ -104,10 +177,15 @@ export default function Registro() {
           onChangeText={setConfirmar}
           placeholder="••••••••••••"
           secureTextEntry
+          editable={!enviando}
         />
 
         <View style={{ marginTop: 8 }}>
-          <GradientButton title="Registrarse" onPress={registrarse} />
+          {enviando ? (
+            <ActivityIndicator size="large" color={colores.azul} style={{ marginVertical: 10 }} />
+          ) : (
+            <GradientButton title="Registrarse" onPress={registrarse} />
+          )}
         </View>
       </ScrollView>
     </View>

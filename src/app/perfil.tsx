@@ -2,9 +2,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import BottomNav from '../components/BottomNav';
 import Fondo from '../components/Fondo';
 import { ModoTema, Tema } from '../constants/theme';
@@ -26,12 +37,15 @@ export default function Perfil() {
   const [usuario, setUsuario] = useState<any>(null);
   const [estadisticas, setEstadisticas] = useState({ canciones: 0, listas: 0 });
   const [cargando, setCargando] = useState(true);
+  const [errorRed, setErrorRed] = useState(false);
+  const [privacidadVisible, setPrivacidadVisible] = useState(false);
 
   const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
-  useEffect(() => {
-    const obtenerPerfil = async () => {
+  const obtenerPerfil = useCallback(
+    async (estaActivo: () => boolean = () => true) => {
       try {
+        setErrorRed(false);
         const token = await AsyncStorage.getItem('userToken');
         if (!token) {
           router.replace('/');
@@ -41,20 +55,31 @@ export default function Perfil() {
         const opcionesFetch = {
           method: 'GET',
           headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          }
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
         };
 
-        // Pedimos los datos del usuario, sus canciones y sus listas al mismo tiempo
         const [resMe, resCanciones, resListas] = await Promise.all([
           fetch(`${API_URL}/auth/me`, opcionesFetch),
           fetch(`${API_URL}/canciones`, opcionesFetch),
-          fetch(`${API_URL}/listas`, opcionesFetch)
+          fetch(`${API_URL}/listas`, opcionesFetch),
         ]);
 
+        if (!estaActivo()) return;
+
+        if (
+          resMe.status === 401 ||
+          resCanciones.status === 401 ||
+          resListas.status === 401
+        ) {
+          await AsyncStorage.removeItem('userToken');
+          router.replace('/');
+          return;
+        }
+
         if (!resMe.ok) {
-          if (resMe.status === 401) router.replace('/');
+          setErrorRed(true);
           return;
         }
 
@@ -62,29 +87,61 @@ export default function Perfil() {
         const dataCanciones = resCanciones.ok ? await resCanciones.json() : [];
         const dataListas = resListas.ok ? await resListas.json() : [];
 
+        if (!estaActivo()) return;
+
         setUsuario(dataMe.usuario);
         setEstadisticas({
-          canciones: dataCanciones.length,
-          listas: dataListas.length
+          canciones: Array.isArray(dataCanciones) ? dataCanciones.length : 0,
+          listas: Array.isArray(dataListas) ? dataListas.length : 0,
         });
-
       } catch (error) {
         console.error('Error al obtener perfil:', error);
+        if (estaActivo()) setErrorRed(true);
       } finally {
-        setCargando(false);
+        if (estaActivo()) setCargando(false);
       }
-    };
+    },
+    [API_URL, router]
+  );
 
-    obtenerPerfil();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let activo = true;
+      obtenerPerfil(() => activo);
+      return () => {
+        activo = false;
+      };
+    }, [obtenerPerfil])
+  );
 
-  const cerrarSesion = async () => {
-    try {
-      await AsyncStorage.removeItem('userToken');
-      router.replace('/');
-    } catch (error) {
-      console.error('Error al cerrar sesión:', error);
-    }
+  const mostrarAvisoOyente = () => {
+    setModoMusico(true);
+    Alert.alert(
+      'Modo oyente',
+      'La opción de oyente aún no está disponible.'
+    );
+  };
+
+  const cerrarSesion = () => {
+    Alert.alert(
+      'Cerrar sesión',
+      '¿Estás seguro de que quieres cerrar sesión?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Cerrar sesión',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await AsyncStorage.removeItem('userToken');
+              router.replace('/');
+            } catch (error) {
+              console.error('Error al cerrar sesión:', error);
+            }
+          },
+        },
+      ]
+    );
   };
 
   return (
@@ -103,6 +160,22 @@ export default function Perfil() {
           <ActivityIndicator size="large" color={colores.azul} style={{ marginTop: 60 }} />
         ) : (
           <>
+            {errorRed && (
+              <View style={styles.errorCaja}>
+                <Text style={styles.errorTexto}>No se pudo actualizar el perfil.</Text>
+                <TouchableOpacity
+                  style={styles.reintentarBtn}
+                  onPress={() => {
+                    setCargando(true);
+                    obtenerPerfil();
+                  }}
+                >
+                  <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                  <Text style={styles.reintentarTexto}>Reintentar</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
             {/* Avatar */}
             <View style={styles.avatarAnillo}>
               <LinearGradient
@@ -123,28 +196,36 @@ export default function Perfil() {
 
             {/* Estadísticas */}
             <View style={styles.statsFila}>
-              <View style={styles.stat}>
+              <Pressable
+                style={styles.stat}
+                onPress={() => router.push('/mis-listas')}
+              >
                 <Text style={styles.statNumero}>{estadisticas.listas}</Text>
                 <Text style={styles.statTexto}>Listas</Text>
-              </View>
-              <View style={styles.stat}>
+              </Pressable>
+              <Pressable
+                style={styles.stat}
+                onPress={() => router.push('/mis-canciones')}
+              >
                 <Text style={styles.statNumero}>{estadisticas.canciones}</Text>
                 <Text style={styles.statTexto}>Canciones</Text>
-              </View>
+              </Pressable>
             </View>
           </>
         )}
 
         {/* Modo músico */}
-        <View style={styles.modoFila}>
+        <Pressable style={styles.modoFila} onPress={mostrarAvisoOyente}>
           <Text style={styles.modoTexto}>Modo Músico</Text>
-          <Switch
-            value={modoMusico}
-            onValueChange={setModoMusico}
-            trackColor={{ false: colores.borde, true: colores.azul }}
-            thumbColor="#FFFFFF"
-          />
-        </View>
+          <View pointerEvents="none" style={styles.switchDeshabilitado}>
+            <Switch
+              value={modoMusico}
+              disabled
+              trackColor={{ false: colores.borde, true: colores.azul }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+        </Pressable>
 
         {/* Cerrar sesión */}
         <Pressable style={styles.botonSalir} onPress={cerrarSesion}>
@@ -174,11 +255,40 @@ export default function Perfil() {
           </View>
         </View>
 
-        <Pressable style={styles.ajusteFila}>
+        <Pressable
+          style={styles.ajusteFila}
+          onPress={() => setPrivacidadVisible(true)}
+        >
           <Text style={styles.ajusteTexto}>Privacidad</Text>
           <Ionicons name="chevron-forward" size={18} color={colores.textoGris} />
         </Pressable>
       </ScrollView>
+
+      <Modal
+        visible={privacidadVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPrivacidadVisible(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setPrivacidadVisible(false)}
+        >
+          <Pressable style={styles.modalCard} onPress={() => {}}>
+            <Text style={styles.modalTitulo}>Privacidad</Text>
+            <Text style={styles.modalTexto}>
+              Tus canciones, listas y preferencias se asocian únicamente a tu cuenta y se
+              protegen mediante tu sesión activa.
+            </Text>
+            <TouchableOpacity
+              style={[styles.modalBtn, { backgroundColor: colores.azul }]}
+              onPress={() => setPrivacidadVisible(false)}
+            >
+              <Text style={styles.modalBtnTexto}>Entendido</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <BottomNav activo={-1} />
     </View>
@@ -201,6 +311,30 @@ const crearEstilos = (c: Tema) =>
       justifyContent: 'center',
     },
     titulo: { fontSize: 18, fontWeight: '800', color: c.texto },
+    errorCaja: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: c.campo,
+      borderWidth: 1,
+      borderColor: c.naranja,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      marginTop: 16,
+      gap: 10,
+    },
+    errorTexto: { flex: 1, fontSize: 12.5, color: c.texto },
+    reintentarBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: c.naranja,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 9,
+    },
+    reintentarTexto: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
     avatarAnillo: {
       alignSelf: 'center',
       marginTop: 20,
@@ -219,7 +353,13 @@ const crearEstilos = (c: Tema) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    nombre: { textAlign: 'center', fontSize: 20, fontWeight: '800', color: c.texto, marginTop: 12 },
+    nombre: {
+      textAlign: 'center',
+      fontSize: 20,
+      fontWeight: '800',
+      color: c.texto,
+      marginTop: 12,
+    },
     correo: { textAlign: 'center', fontSize: 12, color: c.textoGris, marginTop: 2 },
     statsFila: { flexDirection: 'row', gap: 12, marginTop: 20 },
     stat: {
@@ -240,6 +380,7 @@ const crearEstilos = (c: Tema) =>
       marginTop: 20,
     },
     modoTexto: { fontSize: 14, fontWeight: '700', color: c.texto },
+    switchDeshabilitado: { opacity: 0.55 },
     botonSalir: {
       marginTop: 16,
       borderWidth: 1.5,
@@ -249,7 +390,13 @@ const crearEstilos = (c: Tema) =>
       alignItems: 'center',
     },
     botonSalirTexto: { color: c.naranja, fontWeight: '700', fontSize: 14 },
-    ajustes: { fontSize: 13, fontWeight: '700', color: c.textoSuave, marginTop: 24, marginBottom: 4 },
+    ajustes: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: c.textoSuave,
+      marginTop: 24,
+      marginBottom: 4,
+    },
     temaBloque: {
       paddingVertical: 14,
       borderBottomWidth: 1,
@@ -277,4 +424,23 @@ const crearEstilos = (c: Tema) =>
       borderBottomColor: c.separador,
     },
     ajusteTexto: { fontSize: 14, fontWeight: '700', color: c.texto },
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(9, 14, 26, 0.56)',
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 20,
+    },
+    modalCard: {
+      width: '100%',
+      backgroundColor: c.campo,
+      borderRadius: 20,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: c.borde,
+    },
+    modalTitulo: { fontSize: 16, fontWeight: '800', color: c.texto, marginBottom: 8 },
+    modalTexto: { fontSize: 13, color: c.textoGris, lineHeight: 19, marginBottom: 16 },
+    modalBtn: { paddingVertical: 12, borderRadius: 12, alignItems: 'center' },
+    modalBtnTexto: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   });
