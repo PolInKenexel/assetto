@@ -1,4 +1,5 @@
 // src/app/registro.tsx
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -35,6 +36,8 @@ export default function Registro() {
   const [correo, setCorreo] = useState('');
   const [contrasena, setContrasena] = useState('');
   const [confirmar, setConfirmar] = useState('');
+  const [mostrarContrasena, setMostrarContrasena] = useState(false);
+  const [mostrarConfirmar, setMostrarConfirmar] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
   const API_URL = process.env.EXPO_PUBLIC_API_URL;
@@ -163,22 +166,56 @@ export default function Registro() {
           autoCorrect={false}
           editable={!enviando}
         />
-        <AuthInput
-          label="Contraseña"
-          value={contrasena}
-          onChangeText={setContrasena}
-          placeholder="••••••••••••"
-          secureTextEntry
-          editable={!enviando}
-        />
-        <AuthInput
-          label="Confirmar contraseña"
-          value={confirmar}
-          onChangeText={setConfirmar}
-          placeholder="••••••••••••"
-          secureTextEntry
-          editable={!enviando}
-        />
+
+        <View style={styles.passwordWrapper}>
+          <AuthInput
+            label="Contraseña"
+            value={contrasena}
+            onChangeText={setContrasena}
+            placeholder="••••••••••••"
+            secureTextEntry={!mostrarContrasena}
+            editable={!enviando}
+          />
+          <Pressable
+            style={styles.eyeButton}
+            onPress={() => setMostrarContrasena((prev) => !prev)}
+            disabled={enviando}
+            hitSlop={8}
+            accessibilityLabel={mostrarContrasena ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+          >
+            <Ionicons
+              name={mostrarContrasena ? 'eye-off' : 'eye'}
+              size={22}
+              color={colores.textoSuave}
+            />
+          </Pressable>
+        </View>
+
+        <View style={styles.passwordWrapper}>
+          <AuthInput
+            label="Confirmar contraseña"
+            value={confirmar}
+            onChangeText={setConfirmar}
+            placeholder="••••••••••••"
+            secureTextEntry={!mostrarConfirmar}
+            editable={!enviando}
+          />
+          <Pressable
+            style={styles.eyeButton}
+            onPress={() => setMostrarConfirmar((prev) => !prev)}
+            disabled={enviando}
+            hitSlop={8}
+            accessibilityLabel={
+              mostrarConfirmar ? 'Ocultar confirmación de contraseña' : 'Mostrar confirmación de contraseña'
+            }
+          >
+            <Ionicons
+              name={mostrarConfirmar ? 'eye-off' : 'eye'}
+              size={22}
+              color={colores.textoSuave}
+            />
+          </Pressable>
+        </View>
 
         <View style={{ marginTop: 8 }}>
           {enviando ? (
@@ -207,4 +244,14 @@ const crearEstilos = (c: Tema) =>
     },
     backText: { fontSize: 22, color: c.texto, lineHeight: 26 },
     logo: { width: '100%', height: 120, marginVertical: 24 },
+    passwordWrapper: {
+      position: 'relative',
+    },
+    eyeButton: {
+      position: 'absolute',
+      right: 14,
+      bottom: 14,
+      zIndex: 2,
+      padding: 4,
+    },
   });
