@@ -1,4 +1,5 @@
 // src/app/mis-canciones.tsx
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -43,7 +44,9 @@ export default function MisCanciones() {
   const router = useRouter();
   const c = useColores();
   const { colores: tema } = useTema();
+  const insets = useSafeAreaInsets();
   const seleccion = useSeleccion();
+  const fabBottom = Math.max(insets.bottom + 12, 20) + 82;
 
   const [cancionesDB, setCancionesDB] = useState<any[]>([]);
   const [categoriasUsuario, setCategoriasUsuario] = useState<string[]>([]);
@@ -280,7 +283,10 @@ export default function MisCanciones() {
 
   const fab = modoSeleccion ? null : (
     <Pressable
-      style={[styles.fab, { backgroundColor: c.naranja, shadowColor: c.naranja }]}
+      style={[
+        styles.fab,
+        { backgroundColor: c.naranja, shadowColor: c.naranja, bottom: fabBottom },
+      ]}
       onPress={() => router.push('/agregar-cancion')}
     >
       <Ionicons name="add" size={28} color="#FFFFFF" />
@@ -678,7 +684,6 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: 20,
-    bottom: 100,
     width: 52,
     height: 52,
     borderRadius: 26,

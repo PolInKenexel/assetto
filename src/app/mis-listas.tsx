@@ -1,4 +1,5 @@
 // src/app/mis-listas.tsx
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -20,7 +21,9 @@ import { useTema } from '../context/TemaContext';
 export default function MisListas() {
   const router = useRouter();
   const { colores } = useTema();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => crearEstilos(colores), [colores]);
+  const fabBottom = Math.max(insets.bottom + 12, 20) + 82;
 
   const [listas, setListas] = useState<any[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -156,7 +159,7 @@ export default function MisListas() {
   };
 
   const fab = modoSeleccion ? null : (
-    <Pressable style={styles.fab} onPress={nuevaLista}>
+    <Pressable style={[styles.fab, { bottom: fabBottom }]} onPress={nuevaLista}>
       <Ionicons name="add" size={28} color="#FFFFFF" />
     </Pressable>
   );
@@ -339,7 +342,6 @@ const crearEstilos = (c: Tema) =>
     fab: {
       position: 'absolute',
       right: 20,
-      bottom: 100,
       width: 52,
       height: 52,
       borderRadius: 26,
