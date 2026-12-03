@@ -86,23 +86,65 @@ function FormManual({ onGuardar, guardando }: { onGuardar: (cancion: CancionNuev
     const cargarCategoriasUsuario = async () => {
       try {
         const token = await AsyncStorage.getItem('userToken');
-        if (!token) return;
-        const res = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/categorias`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) return;
-        const data = await res.json();
+        if (!token || !process.env.EXPO_PUBLIC_API_URL) return;
+
+        const headers = { Authorization: `Bearer ${token}` };
+        const [resCats, resCanciones] = await Promise.all([
+          fetch(`${process.env.EXPO_PUBLIC_API_URL}/categorias`, { headers }),
+          fetch(`${process.env.EXPO_PUBLIC_API_URL}/canciones`, { headers }),
+        ]);
+
+        const catsApi = resCats.ok ? await resCats.json() : [];
+        const cancionesData = resCanciones.ok ? await resCanciones.json() : [];
+        const listaCanciones = Array.isArray(cancionesData)
+          ? cancionesData
+          : Array.isArray(cancionesData?.canciones)
+            ? cancionesData.canciones
+            : [];
+
         setCategorias((prev) => {
           const mapa = new Map<string, Categoria>();
           prev.forEach((cat) => mapa.set(cat.nombre.toLowerCase(), cat));
-          data.forEach((cat: any) => {
-            if (cat.tipo !== 'instrumento' && !mapa.has(cat.nombre.toLowerCase())) {
-              mapa.set(cat.nombre.toLowerCase(), {
-                id_categoria: cat.id_categoria,
-                nombre: cat.nombre,
-              });
-            }
+
+          let idSintetico = -1;
+          const agregarSiNoExiste = (nombreRaw: unknown, idReal?: unknown) => {
+            if (typeof nombreRaw !== 'string') return;
+            const nombreLimpio = nombreRaw.trim();
+            if (!nombreLimpio) return;
+            const clave = nombreLimpio.toLowerCase();
+            if (mapa.has(clave)) return;
+
+            const idValido =
+              typeof idReal === 'number' && Number.isFinite(idReal)
+                ? idReal
+                : idSintetico--;
+
+            mapa.set(clave, {
+              id_categoria: idValido,
+              nombre: nombreLimpio,
+            });
+          };
+
+          if (Array.isArray(catsApi)) {
+            catsApi.forEach((cat: any) => {
+              if (cat?.tipo !== 'instrumento') {
+                agregarSiNoExiste(cat?.nombre, cat?.id_categoria);
+              }
+            });
+          }
+
+          listaCanciones.forEach((cancion: any) => {
+            const catsCancion = cancion?.categorias;
+            if (!Array.isArray(catsCancion)) return;
+            catsCancion.forEach((item: any) => {
+              if (typeof item === 'string') {
+                agregarSiNoExiste(item);
+              } else if (item && typeof item === 'object') {
+                agregarSiNoExiste(item.nombre, item.id_categoria);
+              }
+            });
           });
+
           return Array.from(mapa.values());
         });
       } catch {
