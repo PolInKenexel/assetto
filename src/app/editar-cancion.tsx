@@ -1,18 +1,19 @@
 // src/app/editar-cancion.tsx
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from 'react-native';
 
 import {
-    PantallaForm,
-    Encabezado,
-    SeccionTitulo,
+    BotonPrimario,
     Campo,
     Chip,
-    BotonPrimario,
-    useColores,
+    Encabezado,
+    PantallaForm,
+    SeccionTitulo,
     fuentes,
+    useColores,
 } from '../components/form';
 
 type Categoria = {
@@ -52,6 +53,7 @@ export default function EditarCancion() {
 
     const [cargando, setCargando] = useState(true);
     const [guardando, setGuardando] = useState(false);
+    const [eliminando, setEliminando] = useState(false);
 
     const [nombre, setNombre] = useState('');
     const [tonalidades, setTonalidades] = useState<string[]>([]);
@@ -262,6 +264,46 @@ export default function EditarCancion() {
         }
     };
 
+    const confirmarEliminarCancion = () => {
+        Alert.alert(
+            'Enviar a la papelera',
+            `¿Quieres mover "${nombre.trim() || 'esta canción'}" a la papelera?`,
+            [
+                { text: 'Cancelar', style: 'cancel' },
+                {
+                    text: 'Mover a papelera',
+                    style: 'destructive',
+                    onPress: async () => {
+                        setEliminando(true);
+                        try {
+                            const token = await AsyncStorage.getItem('userToken');
+                            if (!token) {
+                                router.replace('/');
+                                return;
+                            }
+
+                            const res = await fetch(`${API_URL}/canciones/${id}`, {
+                                method: 'DELETE',
+                                headers: { Authorization: `Bearer ${token}` },
+                            });
+
+                            if (res.ok) {
+                                router.back();
+                            } else {
+                                const err = await res.json().catch(() => ({}));
+                                Alert.alert('Error', err.error || 'No se pudo eliminar la canción.');
+                                setEliminando(false);
+                            }
+                        } catch {
+                            Alert.alert('Error de red', 'No se pudo conectar al servidor.');
+                            setEliminando(false);
+                        }
+                    },
+                },
+            ]
+        );
+    };
+
     return (
         <PantallaForm>
             <Encabezado titulo="Editar canción" onBack={() => router.back()} />
@@ -408,6 +450,42 @@ export default function EditarCancion() {
                     ) : (
                         <BotonPrimario texto="Guardar cambios" onPress={guardarCambios} />
                     )}
+
+                    <TouchableOpacity
+                        onPress={confirmarEliminarCancion}
+                        disabled={guardando || eliminando}
+                        style={{
+                            marginTop: 12,
+                            marginBottom: 20,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            paddingVertical: 13,
+                            borderRadius: 14,
+                            borderWidth: 1.4,
+                            borderColor: c.naranja,
+                            opacity: guardando || eliminando ? 0.5 : 1,
+                        }}
+                    >
+                        {eliminando ? (
+                            <ActivityIndicator size="small" color={c.naranja} />
+                        ) : (
+                            <>
+                                <Ionicons name="trash-outline" size={17} color={c.naranja} />
+                                <Text
+                                    style={{
+                                        fontFamily: fuentes.negrita,
+                                        fontWeight: '700',
+                                        fontSize: 13.5,
+                                        color: c.naranja,
+                                    }}
+                                >
+                                    Enviar canción a la papelera
+                                </Text>
+                            </>
+                        )}
+                    </TouchableOpacity>
                 </View>
             )}
         </PantallaForm>

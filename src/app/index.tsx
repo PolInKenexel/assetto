@@ -1,4 +1,5 @@
 // src/app/index.tsx
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -7,7 +8,6 @@ import Fondo from '../components/Fondo';
 import GradientButton from '../components/GradientButton';
 import { Tema } from '../constants/theme';
 import { useTema } from '../context/TemaContext';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function Login() {
   const router = useRouter();

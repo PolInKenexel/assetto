@@ -50,3 +50,6 @@ example
 
 #bloquear los .env
 .env
+
+# scripts auxiliares o temporales (.mjs)
+*.mjs

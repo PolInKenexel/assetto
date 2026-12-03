@@ -17,21 +17,37 @@ import GradientBox from '../components/GradientBox';
 import Pantalla from '../components/Pantalla';
 import { Tema } from '../constants/theme';
 import { useTema } from '../context/TemaContext';
-import { useSeleccion } from '../hooks/useSeleccion';
 
 export default function Papelera() {
   const router = useRouter();
   const { colores } = useTema();
   const styles = useMemo(() => crearEstilos(colores), [colores]);
-  const listas = useSeleccion();
-  const canciones = useSeleccion();
 
   const [listasDB, setListasDB] = useState<any[]>([]);
   const [cancionesDB, setCancionesDB] = useState<any[]>([]);
+  const [listasSeleccionadas, setListasSeleccionadas] = useState<number[]>([]);
+  const [cancionesSeleccionadas, setCancionesSeleccionadas] = useState<number[]>([]);
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
 
   const API_URL = process.env.EXPO_PUBLIC_API_URL;
+
+  const limpiarSeleccion = useCallback(() => {
+    setListasSeleccionadas([]);
+    setCancionesSeleccionadas([]);
+  }, []);
+
+  const alternarLista = (idLista: number) => {
+    setListasSeleccionadas((prev) =>
+      prev.includes(idLista) ? prev.filter((id) => id !== idLista) : [...prev, idLista]
+    );
+  };
+
+  const alternarCancion = (idCancion: number) => {
+    setCancionesSeleccionadas((prev) =>
+      prev.includes(idCancion) ? prev.filter((id) => id !== idCancion) : [...prev, idCancion]
+    );
+  };
 
   const obtenerPapelera = useCallback(async () => {
     try {
@@ -74,10 +90,9 @@ export default function Papelera() {
 
   useFocusEffect(
     useCallback(() => {
-      listas.limpiar();
-      canciones.limpiar();
+      limpiarSeleccion();
       obtenerPapelera();
-    }, [obtenerPapelera])
+    }, [limpiarSeleccion, obtenerPapelera])
   );
 
   const calcularDiasEliminado = (fechaEliminacion: string) => {
@@ -88,7 +103,22 @@ export default function Papelera() {
     return dias === 0 ? 'hoy' : `hace ${dias} día${dias > 1 ? 's' : ''}`;
   };
 
-  const totalSeleccionados = listas.seleccion.length + canciones.seleccion.length;
+  const totalElementos = listasDB.length + cancionesDB.length;
+  const totalSeleccionados = listasSeleccionadas.length + cancionesSeleccionadas.length;
+
+  const todosSeleccionados =
+    totalElementos > 0 &&
+    listasDB.every((l) => listasSeleccionadas.includes(Number(l.id_lista))) &&
+    cancionesDB.every((c) => cancionesSeleccionadas.includes(Number(c.id_cancion)));
+
+  const alternarTodos = () => {
+    if (todosSeleccionados) {
+      limpiarSeleccion();
+    } else {
+      setListasSeleccionadas(listasDB.map((l) => Number(l.id_lista)));
+      setCancionesSeleccionadas(cancionesDB.map((c) => Number(c.id_cancion)));
+    }
+  };
 
   const restaurarSeleccionados = async () => {
     if (totalSeleccionados === 0) return;
@@ -100,25 +130,21 @@ export default function Papelera() {
         return;
       }
 
-      // Agregamos Content-Type por seguridad con las peticiones POST
-      const headers = { 
+      const headers = {
         Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
       };
 
       await Promise.all([
-        ...listas.seleccion.map((id) =>
-          // Cambiamos a POST y a la ruta /restore
+        ...listasSeleccionadas.map((id) =>
           fetch(`${API_URL}/listas/${id}/restore`, { method: 'POST', headers })
         ),
-        ...canciones.seleccion.map((id) =>
-          // Cambiamos a POST y a la ruta /restore
+        ...cancionesSeleccionadas.map((id) =>
           fetch(`${API_URL}/canciones/${id}/restore`, { method: 'POST', headers })
         ),
       ]);
 
-      listas.limpiar();
-      canciones.limpiar();
+      limpiarSeleccion();
       await obtenerPapelera();
     } catch {
       Alert.alert('Error de red', 'No se pudieron restaurar algunos elementos.');
@@ -149,16 +175,15 @@ export default function Papelera() {
               const headers = { Authorization: `Bearer ${token}` };
 
               await Promise.all([
-                ...listas.seleccion.map((id) =>
+                ...listasSeleccionadas.map((id) =>
                   fetch(`${API_URL}/listas/${id}/permanente`, { method: 'DELETE', headers })
                 ),
-                ...canciones.seleccion.map((id) =>
+                ...cancionesSeleccionadas.map((id) =>
                   fetch(`${API_URL}/canciones/${id}/permanente`, { method: 'DELETE', headers })
                 ),
               ]);
 
-              listas.limpiar();
-              canciones.limpiar();
+              limpiarSeleccion();
               await obtenerPapelera();
             } catch {
               Alert.alert('Error de red', 'No se pudieron eliminar algunos elementos.');
@@ -183,7 +208,7 @@ export default function Papelera() {
         <ActivityIndicator size="large" color={colores.azul} style={{ marginTop: 40 }} />
       ) : (
         <>
-          {totalSeleccionados > 0 && (
+          {totalSeleccionados > 0 ? (
             <View style={styles.barraAcciones}>
               <Text style={styles.seleccionTexto}>
                 {totalSeleccionados} seleccionado{totalSeleccionados > 1 ? 's' : ''}
@@ -191,7 +216,20 @@ export default function Papelera() {
               {procesando ? (
                 <ActivityIndicator size="small" color={colores.azul} />
               ) : (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+                  <TouchableOpacity
+                    style={[styles.botonAccion, { backgroundColor: colores.azulClaro }]}
+                    onPress={alternarTodos}
+                  >
+                    <Ionicons
+                      name={todosSeleccionados ? 'checkbox-outline' : 'checkmark-done'}
+                      size={14}
+                      color={colores.azul}
+                    />
+                    <Text style={[styles.botonAccionTexto, { color: colores.azul }]}>
+                      {todosSeleccionados ? 'Ninguno' : 'Todo'}
+                    </Text>
+                  </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.botonAccion, { backgroundColor: colores.azul }]}
                     onPress={restaurarSeleccionados}
@@ -209,6 +247,15 @@ export default function Papelera() {
                 </View>
               )}
             </View>
+          ) : (
+            totalElementos > 0 && (
+              <View style={styles.filaSeleccionarTodo}>
+                <TouchableOpacity onPress={alternarTodos} style={styles.btnSeleccionarTodo}>
+                  <Ionicons name="checkmark-done" size={14} color={colores.azul} />
+                  <Text style={styles.btnSeleccionarTodoTexto}>Seleccionar todo</Text>
+                </TouchableOpacity>
+              </View>
+            )
           )}
 
           {/* Listas */}
@@ -220,7 +267,8 @@ export default function Papelera() {
           ) : (
             <View style={styles.listasFila}>
               {listasDB.map((lista, index) => {
-                const marcada = listas.estaSeleccionado(lista.id_lista);
+                const idNum = Number(lista.id_lista);
+                const marcada = listasSeleccionadas.includes(idNum);
                 const coloresLista = paletaColores[index % paletaColores.length] as [
                   string,
                   string,
@@ -229,7 +277,7 @@ export default function Papelera() {
                   <Pressable
                     key={lista.id_lista}
                     style={{ flex: 1 }}
-                    onPress={() => listas.alternar(lista.id_lista)}
+                    onPress={() => alternarLista(idNum)}
                   >
                     <GradientBox colores={coloresLista} style={styles.listaCard}>
                       <View style={[styles.check, marcada && styles.checkMarcado]}>
@@ -256,7 +304,8 @@ export default function Papelera() {
             </Text>
           ) : (
             cancionesDB.map((c, index) => {
-              const marcada = canciones.estaSeleccionado(c.id_cancion);
+              const idNum = Number(c.id_cancion);
+              const marcada = cancionesSeleccionadas.includes(idNum);
               const coloresCancion = paletaColores[index % paletaColores.length] as [
                 string,
                 string,
@@ -267,7 +316,7 @@ export default function Papelera() {
                   izquierda={<GradientBox colores={coloresCancion} style={styles.cancionImg} />}
                   titulo={c.nombre}
                   detalle={`eliminada ${calcularDiasEliminado(c.fecha_eliminacion)}`}
-                  onPress={() => canciones.alternar(c.id_cancion)}
+                  onPress={() => alternarCancion(idNum)}
                   derecha={
                     <View style={[styles.circulo, marcada && styles.circuloMarcado]}>
                       {marcada && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
@@ -289,15 +338,36 @@ export default function Papelera() {
 
 const crearEstilos = (c: Tema) =>
   StyleSheet.create({
+    filaSeleccionarTodo: {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+      marginBottom: 8,
+    },
+    btnSeleccionarTodo: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 9,
+      backgroundColor: c.azulClaro,
+    },
+    btnSeleccionarTodoTexto: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: c.azul,
+    },
     barraAcciones: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 8,
       backgroundColor: c.campo,
       borderWidth: 1,
       borderColor: c.borde,
       borderRadius: 12,
-      paddingHorizontal: 14,
+      paddingHorizontal: 12,
       paddingVertical: 10,
       marginBottom: 16,
     },
@@ -309,9 +379,9 @@ const crearEstilos = (c: Tema) =>
     botonAccion: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
       borderRadius: 9,
     },
     botonAccionTexto: {
