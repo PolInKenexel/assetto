@@ -8,6 +8,7 @@ import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import jwt from "jsonwebtoken";
 import * as db from "./database.js";
+import { recomendarCanciones } from "./services/recomendadorListas.js";
 
 dotenv.config();
 
@@ -604,6 +605,86 @@ app.get("/listas/:id/canciones", autenticarUsuario, async (req, res, next) => {
         console.log(JSON.stringify(canciones, null, 4));
 
         return res.status(200).json(canciones);
+
+    } catch (error) {
+        next(error);
+    }
+});
+
+/*--- RECOMENDACIONES DE CANCIONES PARA UNA LISTA ---*/
+app.get("/listas/:id/sugerencias", autenticarUsuario, async (req, res, next) => {
+    const idLista = Number(req.params.id);
+
+    if (!Number.isSafeInteger(idLista) || idLista <= 0) {
+        return res.status(400).json({
+            error: "El identificador de la lista no es válido."
+        });
+    }
+
+    try {
+        // Comprobar que la lista pertenece al usuario autenticado.
+        const lista = await db.getListaByID(idLista);
+
+        if (
+            !lista ||
+            Number(lista.id_usuario) !== req.user.id_usuario
+        ) {
+            return res.status(404).json({
+                error: "La lista no existe o no está disponible."
+            });
+        }
+
+        // Obtener las canciones de la lista en orden de posición.
+        const cancionesLista = await db.getCancionesByListaID(idLista);
+
+        // Si la lista está vacía, no hay canción de referencia.
+        if (cancionesLista.length === 0) {
+            return res.status(200).json({
+                recomendaciones: []
+            });
+        }
+
+        // La última canción es la que tiene la posición más alta.
+        const ultimaCancionLista =
+            cancionesLista[cancionesLista.length - 1];
+
+        // Obtener el repertorio activo del usuario.
+        const cancionesUsuario =
+            await db.getCancionesByUsuarioID(req.user.id_usuario);
+
+        // Obtener la versión completa de la canción de referencia,
+        // incluyendo sus categorías comparables.
+        const cancionReferencia = cancionesUsuario.find(
+            cancion =>
+                Number(cancion.id_cancion) ===
+                Number(ultimaCancionLista.id_cancion)
+        );
+
+        if (!cancionReferencia) {
+            return res.status(200).json({
+                recomendaciones: []
+            });
+        }
+
+        // Excluir las canciones que ya pertenecen a la lista.
+        const idsEnLista = new Set(
+            cancionesLista.map(c => Number(c.id_cancion))
+        );
+
+        const cancionesCandidatas = cancionesUsuario.filter(
+            cancion => !idsEnLista.has(Number(cancion.id_cancion))
+        );
+
+        // Ejecutar el algoritmo de recomendaciones.
+        const recomendaciones = recomendarCanciones({
+            cancionReferencia,
+            cancionesCandidatas,
+            limite: 5
+        });
+
+        return res.status(200).json({
+            recomendaciones
+        });
 
     } catch (error) {
         next(error);
