@@ -88,6 +88,7 @@ export default function CrearLista() {
   const [nombre, setNombre] = useState('');
   const [filtros, setFiltros] = useState<Filtros>(FILTROS_VACIOS);
   const [seleccionadas, setSeleccionadas] = useState<CancionBD[]>([]);
+  const [recomendaciones, setRecomendaciones] = useState<CancionBD[]>([]);
   const [guardando, setGuardando] = useState(false);
 
   const API_URL = process.env.EXPO_PUBLIC_API_URL;
@@ -160,6 +161,98 @@ export default function CrearLista() {
     obtenerDatos();
   }, [API_URL, router]);
 
+  // Obtener recomendaciones según la última canción seleccionada.
+  useEffect(() => {
+    let vigente = true;
+
+    const obtenerRecomendaciones = async () => {
+      const ultimaCancion = seleccionadas[seleccionadas.length - 1];
+
+      // Si no hay canciones seleccionadas, no hay referencia.
+      if (!ultimaCancion) {
+        setRecomendaciones([]);
+        return;
+      }
+
+      try {
+        const token = await AsyncStorage.getItem('userToken');
+
+        if (!token || !API_URL) {
+          if (vigente) setRecomendaciones([]);
+          return;
+        }
+
+        const response = await fetch(
+          `${API_URL}/canciones/${ultimaCancion.id_cancion}/sugerencias`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+          }
+        );
+
+        if (!response.ok) {
+          if (vigente) setRecomendaciones([]);
+          return;
+        }
+
+        const data = await response.json();
+
+        if (!vigente) return;
+
+        // Relacionar las recomendaciones recibidas con las canciones
+        // que ya tenemos cargadas en el repertorio.
+        const idsRecomendados = new Set<number>(
+          (data.recomendaciones || []).map(
+            (cancion: any) => Number(cancion.id_cancion)
+          )
+        );
+
+        const cancionesRecomendadas = cancionesDB.filter(
+          cancion => idsRecomendados.has(Number(cancion.id_cancion))
+        );
+
+        // Mantener el orden que devolvió el algoritmo.
+        const ordenRecomendaciones = (data.recomendaciones || [])
+          .map((cancion: any) => Number(cancion.id_cancion));
+
+        cancionesRecomendadas.sort(
+          (a, b) =>
+            ordenRecomendaciones.indexOf(Number(a.id_cancion)) -
+            ordenRecomendaciones.indexOf(Number(b.id_cancion))
+        );
+
+        // No recomendar canciones que ya estén seleccionadas.
+        const idsSeleccionados = new Set(
+          seleccionadas.map(cancion => Number(cancion.id_cancion))
+        );
+
+        setRecomendaciones(
+          cancionesRecomendadas.filter(
+            cancion => !idsSeleccionados.has(Number(cancion.id_cancion))
+          )
+        );
+
+      } catch (error) {
+        console.error('Error al obtener recomendaciones:', error);
+        if (vigente) setRecomendaciones([]);
+      }
+    };
+
+    obtenerRecomendaciones();
+
+    // Evita que una respuesta anterior sobrescriba las más recientes.
+    return () => {
+      vigente = false;
+    };
+  }, [
+    seleccionadas,
+    cancionesDB,
+    API_URL,
+  ]);
+
   // Opciones dinámicas extraídas únicamente de las canciones guardadas del usuario
   const misCategorias = useMemo(() => {
     const set = new Set<string>();
@@ -191,6 +284,23 @@ export default function CrearLista() {
 
   const coinciden = filtrarCanciones(cancionesDB as any, filtros) as CancionBD[];
 
+    // Recomendaciones que también coinciden con los filtros activos.
+  const recomendacionesVisibles = recomendaciones.filter(
+    recomendada =>
+      coinciden.some(
+        cancion => cancion.id_cancion === recomendada.id_cancion
+      )
+  );
+
+  // El resto del repertorio, sin repetir las recomendaciones.
+  const idsRecomendados = new Set(
+    recomendacionesVisibles.map(cancion => cancion.id_cancion)
+  );
+
+  const cancionesRestantes = coinciden.filter(
+    cancion => !idsRecomendados.has(cancion.id_cancion)
+  );
+
   const posicionDe = (id: number): number => seleccionadas.findIndex((x) => x.id_cancion === id);
 
   const todasCoincidenMarcadas =
@@ -202,6 +312,67 @@ export default function CrearLista() {
     } else {
       setSeleccionadas((prev) => [...prev, cancion]);
     }
+  };
+
+  const renderizarCancion = (cancion: CancionBD) => {
+    const pos = posicionDe(cancion.id_cancion);
+    const marcada = pos >= 0;
+
+    return (
+      <TouchableOpacity
+        key={cancion.id_cancion}
+        onPress={() => alternar(cancion)}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingVertical: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: c.linea,
+        }}
+      >
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: marcada ? c.azul : 'transparent',
+            borderWidth: marcada ? 0 : 2,
+            borderColor: c.linea,
+          }}
+        >
+          {marcada && (
+            <Text style={{ fontFamily: fuentes.extra, fontSize: 10.5, color: '#FFFFFF' }}>
+              {pos + 1}
+            </Text>
+          )}
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Text
+            numberOfLines={1}
+            style={{ fontFamily: fuentes.negrita, fontSize: 13.5, color: c.texto }}
+          >
+            {cancion.nombre}
+          </Text>
+
+          <Text
+            style={{
+              fontFamily: fuentes.normal,
+              fontSize: 11.5,
+              color: c.textoTenue,
+              marginTop: 2,
+            }}
+          >
+            {cancion.tempo ? `${cancion.tempo} BPM` : 'Sin BPM'}
+          </Text>
+        </View>
+
+        <Tonalidades lista={cancion.tonalidades.map(formatearTonalidad)} />
+      </TouchableOpacity>
+    );
   };
 
   const alternarTodas = () => {
@@ -365,64 +536,25 @@ export default function CrearLista() {
           Ninguna canción coincide con los filtros o no tienes canciones registradas.
         </Text>
       ) : (
-        coinciden.map((cancion) => {
-          const pos = posicionDe(cancion.id_cancion);
-          const marcada = pos >= 0;
-          return (
-            <TouchableOpacity
-              key={cancion.id_cancion}
-              onPress={() => alternar(cancion)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                paddingVertical: 10,
-                borderBottomWidth: 1,
-                borderBottomColor: c.linea,
-              }}
-            >
-              <View
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: marcada ? c.azul : 'transparent',
-                  borderWidth: marcada ? 0 : 2,
-                  borderColor: c.linea,
-                }}
-              >
-                {marcada && (
-                  <Text style={{ fontFamily: fuentes.extra, fontSize: 10.5, color: '#FFFFFF' }}>
-                    {pos + 1}
-                  </Text>
-                )}
-              </View>
+        <>
+          {recomendacionesVisibles.length > 0 && (
+            <View style={{ marginBottom: 14 }}>
+              <SeccionTitulo texto="Sugerencias para continuar" />
 
-              <View style={{ flex: 1 }}>
-                <Text
-                  numberOfLines={1}
-                  style={{ fontFamily: fuentes.negrita, fontSize: 13.5, color: c.texto }}
-                >
-                  {cancion.nombre}
-                </Text>
-                <Text
-                  style={{
-                    fontFamily: fuentes.normal,
-                    fontSize: 11.5,
-                    color: c.textoTenue,
-                    marginTop: 2,
-                  }}
-                >
-                  {cancion.tempo ? `${cancion.tempo} BPM` : 'Sin BPM'}
-                </Text>
-              </View>
+              {recomendacionesVisibles.map(renderizarCancion)}
+            </View>
+          )}
 
-              <Tonalidades lista={cancion.tonalidades.map(formatearTonalidad)} />
-            </TouchableOpacity>
-          );
-        })
+          {cancionesRestantes.length > 0 && (
+            <View>
+              {recomendacionesVisibles.length > 0 && (
+                <SeccionTitulo texto="Resto de canciones" />
+              )}
+
+              {cancionesRestantes.map(renderizarCancion)}
+            </View>
+          )}
+        </>
       )}
 
       {seleccionadas.length > 0 && (

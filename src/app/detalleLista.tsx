@@ -330,7 +330,71 @@ export default function DetalleLista() {
   const [cancionesUsuario, setCancionesUsuario] = useState<any[]>([]);
   const [cargandoRepertorio, setCargandoRepertorio] = useState(false);
 
+  // Recomendaciones para continuar la lista.
+  const [recomendaciones, setRecomendaciones] = useState<any[]>([]);
+  const [cargandoRecomendaciones, setCargandoRecomendaciones] = useState(false);
+
   const API_URL = process.env.EXPO_PUBLIC_API_URL;
+
+  // Obtener recomendaciones a partir de una canción de referencia.
+  const cargarRecomendaciones = async (
+    idCancionReferencia: number,
+    token: string,
+    repertorio: any[]
+  ) => {
+    try {
+      setCargandoRecomendaciones(true);
+
+      const res = await fetch(
+        `${API_URL}/canciones/${idCancionReferencia}/sugerencias`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      if (!res.ok) {
+        setRecomendaciones([]);
+        return;
+      }
+
+      const data = await res.json();
+
+      const idsRecomendados = new Set<number>(
+        (data.recomendaciones || []).map(
+          (c: any) => Number(c.id_cancion)
+        )
+      );
+
+      const idsEnLista = new Set(
+        canciones.map(c => Number(c.id_cancion))
+      );
+
+      const ordenRecomendaciones = (data.recomendaciones || [])
+        .map((c: any) => Number(c.id_cancion));
+
+      const cancionesRecomendadas = repertorio
+        .filter(c =>
+          idsRecomendados.has(Number(c.id_cancion)) &&
+          !idsEnLista.has(Number(c.id_cancion))
+        )
+        .sort((a, b) =>
+          ordenRecomendaciones.indexOf(Number(a.id_cancion)) -
+          ordenRecomendaciones.indexOf(Number(b.id_cancion))
+        );
+
+      setRecomendaciones(cancionesRecomendadas);
+
+    } catch (error) {
+      console.error('Error al cargar recomendaciones:', error);
+      setRecomendaciones([]);
+    } finally {
+      setCargandoRecomendaciones(false);
+    }
+  };
 
   const obtenerToken = useCallback(async (): Promise<string | null> => {
     const token = await AsyncStorage.getItem('userToken');
@@ -823,6 +887,7 @@ export default function DetalleLista() {
     setMenuListaVisible(false);
     setModalAgregarCancionVisible(true);
     setCargandoRepertorio(true);
+    setRecomendaciones([]);
 
     try {
       const token = await obtenerToken();
@@ -835,7 +900,22 @@ export default function DetalleLista() {
 
       if (res.ok) {
         const todas = await res.json();
+
         setCancionesUsuario(todas);
+
+        // Identificar la última canción de la lista.
+        const ultimaCancion = [...canciones].sort(
+          (a, b) => Number(a.posicion) - Number(b.posicion)
+        ).at(-1);
+
+        // Si la lista tiene canciones, solicitar recomendaciones.
+        if (ultimaCancion) {
+          await cargarRecomendaciones(
+            Number(ultimaCancion.id_cancion),
+            token,
+            todas
+          );
+        }
       }
     } catch (error) {
       console.error('Error al cargar repertorio:', error);
@@ -861,6 +941,13 @@ export default function DetalleLista() {
 
       if (res.ok) {
         await cargarDetalle();
+
+        // La canción recién agregada será la nueva referencia.
+        await cargarRecomendaciones(
+          idCancion,
+          token,
+          cancionesUsuario
+        );
       } else {
         const err = await res.json().catch(() => ({}));
         Alert.alert('Aviso', err.error || 'No se pudo agregar la canción.');
@@ -948,10 +1035,46 @@ export default function DetalleLista() {
     );
   };
 
+  // Canciones que todavía no pertenecen a la lista.
   const cancionesDisponiblesParaAgregar = useMemo(() => {
-    const idsEnLista = new Set(canciones.map((c) => Number(c.id_cancion)));
-    return cancionesUsuario.filter((c) => !idsEnLista.has(Number(c.id_cancion)));
+    const idsEnLista = new Set(
+      canciones.map(c => Number(c.id_cancion))
+    );
+
+    return cancionesUsuario.filter(
+      c => !idsEnLista.has(Number(c.id_cancion))
+    );
   }, [canciones, cancionesUsuario]);
+
+  // Recomendaciones que siguen disponibles.
+  const recomendacionesDisponibles = useMemo(() => {
+    const idsDisponibles = new Set(
+      cancionesDisponiblesParaAgregar.map(
+        c => Number(c.id_cancion)
+      )
+    );
+
+    return recomendaciones.filter(
+      c => idsDisponibles.has(Number(c.id_cancion))
+    );
+  }, [recomendaciones, cancionesDisponiblesParaAgregar]);
+
+  // Resto del repertorio, sin duplicar las recomendaciones.
+  const idsRecomendados = useMemo(
+    () => new Set(
+      recomendacionesDisponibles.map(
+        c => Number(c.id_cancion)
+      )
+    ),
+    [recomendacionesDisponibles]
+  );
+
+  const cancionesRestantesParaAgregar = useMemo(
+    () => cancionesDisponiblesParaAgregar.filter(
+      c => !idsRecomendados.has(Number(c.id_cancion))
+    ),
+    [cancionesDisponiblesParaAgregar, idsRecomendados]
+  );
 
   const mostrarBloquesDeGrupo =
     (vistaAgrupada && gruposActivos.length > 0) || cancionArrastrada !== null;
@@ -1469,34 +1592,171 @@ export default function DetalleLista() {
             </View>
 
             {cargandoRepertorio ? (
-              <ActivityIndicator size="small" color={colores.azul} style={{ marginVertical: 24 }} />
+              <ActivityIndicator
+                size="small"
+                color={colores.azul}
+                style={{ marginVertical: 24 }}
+              />
             ) : cancionesDisponiblesParaAgregar.length === 0 ? (
               <Text style={styles.modalSubtitulo}>
                 Todas tus canciones registradas ya están en esta lista o aún no has creado más canciones.
               </Text>
             ) : (
               <ScrollView style={{ maxHeight: 340 }}>
-                {cancionesDisponiblesParaAgregar.map((c) => {
-                  const tonos = parsearTonalidades(c.tonalidades);
-                  return (
-                    <TouchableOpacity
-                      key={c.id_cancion}
-                      style={styles.cancionDisponibleFila}
-                      onPress={() => agregarCancionALista(c.id_cancion)}
+
+                {/* SECCIÓN DE RECOMENDACIONES */}
+                {recomendacionesDisponibles.length > 0 && (
+                  <View style={{ marginBottom: 12 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 7,
+                        marginBottom: 5,
+                        marginTop: 4,
+                      }}
                     >
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ color: colores.texto, fontWeight: '700', fontSize: 13.5 }}>
-                          {c.nombre}
-                        </Text>
-                        <Text style={{ color: colores.textoGris, fontSize: 11.5, marginTop: 2 }}>
-                          {c.tempo ? `${c.tempo} BPM` : 'Sin BPM'}
-                          {tonos.length > 0 ? ` · ${tonos.join(', ')}` : ''}
+                      <Ionicons name="sparkles" size={15} color={colores.naranja} />
+                      <Text
+                        style={{
+                          color: colores.naranja,
+                          fontSize: 11,
+                          fontWeight: '800',
+                          letterSpacing: 0.5,
+                        }}
+                      >
+                        SUGERENCIAS PARA CONTINUAR
+                      </Text>
+                    </View>
+
+                    {recomendacionesDisponibles.map((c) => {
+                      const tonos = parsearTonalidades(c.tonalidades);
+
+                      return (
+                        <TouchableOpacity
+                          key={c.id_cancion}
+                          style={[
+                            styles.cancionDisponibleFila,
+                            {
+                              backgroundColor: colores.azulClaro,
+                              borderRadius: 9,
+                              paddingHorizontal: 8,
+                              marginBottom: 3,
+                            },
+                          ]}
+                          onPress={() => agregarCancionALista(c.id_cancion)}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={{
+                                color: colores.texto,
+                                fontWeight: '700',
+                                fontSize: 13.5,
+                              }}
+                            >
+                              {c.nombre}
+                            </Text>
+
+                            <Text
+                              style={{
+                                color: colores.textoGris,
+                                fontSize: 11.5,
+                                marginTop: 2,
+                              }}
+                            >
+                              {c.tempo ? `${c.tempo} BPM` : 'Sin BPM'}
+                              {tonos.length > 0 ? ` · ${tonos.join(', ')}` : ''}
+                            </Text>
+                          </View>
+
+                          <Ionicons
+                            name="add-circle"
+                            size={24}
+                            color={colores.azul}
+                          />
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+
+                {/* SECCIÓN DEL RESTO DEL REPERTORIO */}
+                {cancionesRestantesParaAgregar.length > 0 && (
+                  <View>
+                    {recomendacionesDisponibles.length > 0 && (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          marginTop: 8,
+                          marginBottom: 5,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: colores.textoGris,
+                            fontSize: 10.5,
+                            fontWeight: '800',
+                            letterSpacing: 0.5,
+                          }}
+                        >
+                          RESTO DE CANCIONES
                         </Text>
                       </View>
-                      <Ionicons name="add-circle" size={24} color={colores.azul} />
-                    </TouchableOpacity>
-                  );
-                })}
+                    )}
+
+                    {cancionesRestantesParaAgregar.map((c) => {
+                      const tonos = parsearTonalidades(c.tonalidades);
+
+                      return (
+                        <TouchableOpacity
+                          key={c.id_cancion}
+                          style={styles.cancionDisponibleFila}
+                          onPress={() => agregarCancionALista(c.id_cancion)}
+                        >
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={{
+                                color: colores.texto,
+                                fontWeight: '700',
+                                fontSize: 13.5,
+                              }}
+                            >
+                              {c.nombre}
+                            </Text>
+
+                            <Text
+                              style={{
+                                color: colores.textoGris,
+                                fontSize: 11.5,
+                                marginTop: 2,
+                              }}
+                            >
+                              {c.tempo ? `${c.tempo} BPM` : 'Sin BPM'}
+                              {tonos.length > 0 ? ` · ${tonos.join(', ')}` : ''}
+                            </Text>
+                          </View>
+
+                          <Ionicons
+                            name="add-circle"
+                            size={24}
+                            color={colores.azul}
+                          />
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+
+                {/* Indicador de actualización de recomendaciones */}
+                {cargandoRecomendaciones && (
+                  <ActivityIndicator
+                    size="small"
+                    color={colores.azul}
+                    style={{ marginVertical: 12 }}
+                  />
+                )}
+
               </ScrollView>
             )}
           </Pressable>
