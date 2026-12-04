@@ -44,6 +44,9 @@ Ya pueden ignorar esta parte, solo la necesitamos para visualizar algunas cosas,
 │	│<br>
 │	├─ 📁.expo [Ignorado]<br>
 │	├─ 📁node_modules [Ignorado]<br>
+│	├─ 📁services<br>
+│	│	│<br>
+│	│	└─ recomendadorListas.js<br>
 │	├─ .env [Ignorado]<br>
 │	├─ app.js<br>
 │	├─ database.js<br>

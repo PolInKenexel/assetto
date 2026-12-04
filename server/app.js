@@ -560,11 +560,18 @@ app.get("/canciones", autenticarUsuario, async (req, res, next) => {
     }
 });
 
-/*--- CANCIONES DEL USUARIO AUTENTICADO ---*/
-app.get("/canciones", autenticarUsuario, async (req, res, next) => {
+/*--- CATEGORÍAS DEL USUARIO AUTENTICADO ---*/
+app.get("/categorias", autenticarUsuario, async (req, res, next) => {
     try {
-        const canciones = await db.getCancionesByUsuarioID(req.user.id_usuario);
-        return res.status(200).json(canciones);
+        const categorias = await db.getCategoriasByUsuarioID(
+            req.user.id_usuario
+        );
+
+        console.log("\n--- RESPUESTA GET /categorias ---");
+        console.log(JSON.stringify(categorias, null, 4));
+
+        return res.status(200).json(categorias);
+
     } catch (error) {
         next(error);
     }
@@ -835,7 +842,7 @@ app.post("/listas", autenticarUsuario, async (req, res, next) => {
 /*--- CREAR NUEVA CANCION ---*/
 app.post("/canciones", autenticarUsuario, async (req, res, next) => {
     try {
-        const {nombre, tempo, tonalidades, categorias} = req.body ?? {};
+        const {nombre, tempo, tonalidades, categorias, instrumentos} = req.body ?? {};
 
         if (typeof nombre !== "string" || nombre.trim().length === 0) {
             return res.status(400).json({
@@ -911,38 +918,108 @@ app.post("/canciones", autenticarUsuario, async (req, res, next) => {
             }
         }
 
+        if (
+            instrumentos !== undefined &&
+            (
+                !Array.isArray(instrumentos) ||
+                !instrumentos.every(
+                    instrumento =>
+                        typeof instrumento === "string" &&
+                        instrumento.trim().length > 0
+                )
+            )
+        ) {
+            return res.status(400).json({
+                error: "Los instrumentos deben enviarse como una lista de nombres."
+            });
+        }
+
         const nuevaCancion = await db.createCancion(req.user.id_usuario, nombre.trim(), tempo ?? null, tonalidades.map(tonalidad => tonalidad.trim()));
 
         if (!nuevaCancion) {
             throw new Error("No se pudo crear la canción.");
         }
 
-    //Intenta ponerle las categorias seleccionadas a la nueva cancion
-        if (categorias?.length > 0) {
-            for (const categoria of categorias) {
-                let idCategoria;
+    // Asociar categorías e instrumentos a la canción.
+        const elementosSeleccionados = [
+            ...(categorias ?? []).map(categoria => ({
+                valor: categoria,
+                tipo: "genero"
+            })),
 
-                // Intenta asignarle una categoria existente
-                if (typeof categoria === "number") {
-                    idCategoria = categoria;
-                // Intenta asignarle una categoria que recien se esta creando
-                } else if (typeof categoria === "string") {
-                    const nuevaCategoria = await db.createCategoria(req.user.id_usuario, categoria.trim(), false, "genero");
-                    idCategoria = nuevaCategoria.id_categoria;
-                } else if (categoria.id_categoria !== undefined) {
-                    idCategoria = categoria.id_categoria;
+            ...(instrumentos ?? []).map(instrumento => ({
+                valor: instrumento,
+                tipo: "instrumento"
+            }))
+        ];
+
+        // Obtener las categorías existentes del usuario.
+        const categoriasExistentes = await db.getCategoriasByUsuarioID(
+            req.user.id_usuario
+        );
+
+        for (const elemento of elementosSeleccionados) {
+            const { valor, tipo } = elemento;
+            let idCategoria;
+
+            // Si recibimos un ID, utilizamos esa categoría.
+            if (typeof valor === "number") {
+                idCategoria = valor;
+            }
+
+            // Si recibimos un objeto con ID.
+            else if (
+                valor !== null &&
+                typeof valor === "object" &&
+                valor.id_categoria !== undefined
+            ) {
+                idCategoria = valor.id_categoria;
+            }
+
+            // Si recibimos un nombre, buscamos si ya existe.
+            else {
+                const nombreCategoria =
+                    typeof valor === "string"
+                        ? valor.trim()
+                        : valor.nombre.trim();
+
+                const tipoCategoria =
+                    typeof valor === "object"
+                        ? (valor.tipo ?? tipo)
+                        : tipo;
+
+                const existente = categoriasExistentes.find(
+                    categoria =>
+                        categoria.nombre.toLowerCase() === nombreCategoria.toLowerCase() &&
+                        categoria.tipo === tipoCategoria
+                );
+
+                if (existente) {
+                    idCategoria = existente.id_categoria;
                 } else {
-                    const nuevaCategoria = await db.createCategoria(req.user.id_usuario, categoria.nombre.trim(), false, categoria.tipo ?? "genero");
-                    idCategoria = nuevaCategoria.id_categoria;
-                }
-
-                const asociada = await db.addCategoriaToCancion(nuevaCancion.id_cancion, idCategoria, req.user.id_usuario);
-
-                if (!asociada) {
-                    throw new Error(
-                        "No se pudo asociar una categoría a la canción."
+                    const nuevaCategoria = await db.createCategoria(
+                        req.user.id_usuario,
+                        nombreCategoria,
+                        false,
+                        tipoCategoria
                     );
+
+                    idCategoria = nuevaCategoria.id_categoria;
+
+                    categoriasExistentes.push(nuevaCategoria);
                 }
+            }
+
+            const asociada = await db.addCategoriaToCancion(
+                nuevaCancion.id_cancion,
+                idCategoria,
+                req.user.id_usuario
+            );
+
+            if (!asociada) {
+                throw new Error(
+                    "No se pudo asociar una categoría o instrumento a la canción."
+                );
             }
         }
 
@@ -1209,11 +1286,7 @@ app.patch("/categorias/:id", autenticarUsuario, async (req, res, next) => {
         const nuevoNombre = nombre ?? categoria.nombre;
         const nuevoTipo = tipo ?? categoria.tipo;
 
-        const tiposPermitidos = [
-            "genero",
-            "tematica",
-            "instrumento"
-        ];
+        const tiposPermitidos = ["genero", "tematica", "instrumento"];
 
         if (
             typeof nuevoNombre !== "string" ||

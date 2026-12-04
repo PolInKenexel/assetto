@@ -1,5 +1,4 @@
 // src/app/mis-canciones.tsx
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -15,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BarraBusqueda,
   Campo,
@@ -28,17 +28,22 @@ import {
 import ModalResumen from '../components/ModalResumen';
 import Pantalla from '../components/Pantalla';
 import {
-  CATEGORIAS,
   FILTROS_VACIOS,
   Filtros,
-  INSTRUMENTOS,
   TONALIDADES,
-  filtrarCanciones,
+  filtrarCanciones
 } from '../constants/cancionesDemo';
 import { useTema } from '../context/TemaContext';
 import { useSeleccion } from '../hooks/useSeleccion';
 
 type NombreFiltro = 'categoria' | 'tonalidad' | 'bpm' | 'instrumento';
+
+type CategoriaDB = {
+  id_categoria: number;
+  nombre: string;
+  tipo: 'genero' | 'tematica' | 'instrumento';
+  publico: boolean | number;
+};
 
 export default function MisCanciones() {
   const router = useRouter();
@@ -49,8 +54,8 @@ export default function MisCanciones() {
   const fabBottom = Math.max(insets.bottom + 12, 20) + 82;
 
   const [cancionesDB, setCancionesDB] = useState<any[]>([]);
-  const [categoriasUsuario, setCategoriasUsuario] = useState<string[]>([]);
-  const [instrumentosUsuario, setInstrumentosUsuario] = useState<string[]>([]);
+  const [categoriasUsuario, setCategoriasUsuario] = useState<CategoriaDB[]>([]);
+  const [instrumentosUsuario, setInstrumentosUsuario] = useState<CategoriaDB[]>([]);
   const [cargando, setCargando] = useState(true);
   const [eliminando, setEliminando] = useState(false);
   const [filtros, setFiltros] = useState<Filtros>(FILTROS_VACIOS);
@@ -59,6 +64,11 @@ export default function MisCanciones() {
   // Modal de resumen / edición de canción
   const [cancionSeleccionada, setCancionSeleccionada] = useState<any>(null);
   const [modalVisible, setModalVisible] = useState(false);
+
+  const [editandoCategoria, setEditandoCategoria] = useState<CategoriaDB | null>(null);
+  const [nombreCategoria, setNombreCategoria] = useState('');
+  const [tipoCategoria, setTipoCategoria] = useState<'genero' | 'tematica' | 'instrumento'>('genero');
+  const [guardandoCategoria, setGuardandoCategoria] = useState(false);
 
   const modoSeleccion = seleccion.seleccion.length > 0;
   const API_URL = process.env.EXPO_PUBLIC_API_URL;
@@ -88,12 +98,17 @@ export default function MisCanciones() {
 
       if (resCategorias.ok) {
         const dataCats = await resCategorias.json();
-        setCategoriasUsuario(
-          dataCats.filter((cat: any) => cat.tipo !== 'instrumento').map((cat: any) => cat.nombre)
+
+        const categoriasReales: CategoriaDB[] = dataCats.filter(
+          (cat: any) => cat.tipo !== 'instrumento'
         );
-        setInstrumentosUsuario(
-          dataCats.filter((cat: any) => cat.tipo === 'instrumento').map((cat: any) => cat.nombre)
+
+        const instrumentosReales: CategoriaDB[] = dataCats.filter(
+          (cat: any) => cat.tipo === 'instrumento'
         );
+
+        setCategoriasUsuario(categoriasReales);
+        setInstrumentosUsuario(instrumentosReales);
       }
 
       if (resCanciones.ok) {
@@ -135,6 +150,147 @@ export default function MisCanciones() {
     }
   }, [API_URL, router]);
 
+  const guardarCategoria = async () => {
+    const nombre = nombreCategoria.trim();
+
+    if (!nombre) {
+      Alert.alert('Nombre obligatorio', 'Escribe un nombre.');
+      return;
+    }
+
+    try {
+      setGuardandoCategoria(true);
+
+      const token = await AsyncStorage.getItem('userToken');
+      if (!token) {
+        router.replace('/');
+        return;
+      }
+
+      const editando = editandoCategoria !== null;
+
+      const url = editando
+        ? `${API_URL}/categorias/${editandoCategoria.id_categoria}`
+        : `${API_URL}/categorias`;
+
+      const response = await fetch(url, {
+        method: editando ? 'PATCH' : 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          nombre,
+          tipo: tipoCategoria,
+        }),
+      });
+
+      const resultado = await response.json();
+
+      if (!response.ok) {
+        Alert.alert('Error', resultado.error || 'No se pudo guardar la categoría.');
+        return;
+      }
+
+      setNombreCategoria('');
+      setEditandoCategoria(null);
+      setTipoCategoria('genero');
+
+      await obtenerDatos();
+
+      Alert.alert(
+        'Correcto',
+        editando
+          ? 'El elemento se actualizó correctamente.'
+          : 'El elemento se creó correctamente.'
+      );
+    } catch (error) {
+      console.error('Error al guardar categoría:', error);
+      Alert.alert('Error de red', 'No se pudo conectar con el servidor.');
+    } finally {
+      setGuardandoCategoria(false);
+    }
+  };
+
+  const iniciarEdicionCategoria = (categoria: CategoriaDB) => {
+    if (categoria.publico === true || Number(categoria.publico) === 1) {
+      Alert.alert('Categoría protegida', 'Las categorías globales no se pueden modificar.');
+      return;
+    }
+
+    setEditandoCategoria(categoria);
+    setNombreCategoria(categoria.nombre);
+    setTipoCategoria(categoria.tipo);
+  };
+
+  const eliminarCategoria = (categoria: CategoriaDB) => {
+    if (categoria.publico === true || Number(categoria.publico) === 1) {
+      Alert.alert('Categoría protegida', 'Las categorías globales no se pueden eliminar.');
+      return;
+    }
+
+    Alert.alert(
+      'Eliminar elemento',
+      `¿Deseas eliminar definitivamente "${categoria.nombre}"?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const token = await AsyncStorage.getItem('userToken');
+
+              if (!token) {
+                router.replace('/');
+                return;
+              }
+
+              const response = await fetch(
+                `${API_URL}/categorias/${categoria.id_categoria}`,
+                {
+                  method: 'DELETE',
+                  headers: {
+                    Authorization: `Bearer ${token}`,
+                  },
+                }
+              );
+
+              const resultado = await response.json();
+
+              if (!response.ok) {
+                Alert.alert('Error', resultado.error || 'No se pudo eliminar el elemento.');
+                return;
+              }
+
+              if (editandoCategoria?.id_categoria === categoria.id_categoria) {
+                setEditandoCategoria(null);
+                setNombreCategoria('');
+              }
+
+              await obtenerDatos();
+
+              Alert.alert('Eliminado', 'El elemento se eliminó correctamente.');
+            } catch (error) {
+              console.error('Error al eliminar categoría:', error);
+              Alert.alert('Error de red', 'No se pudo conectar con el servidor.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const iniciarNuevaCategoria = (tipo: 'genero' | 'tematica' | 'instrumento') => {
+    setEditandoCategoria(null);
+    setNombreCategoria('');
+    setTipoCategoria(tipo);
+  };
+
+  const esGlobal = (categoria: CategoriaDB) =>
+  categoria.publico === true ||
+  Number(categoria.publico) === 1;
+
   useFocusEffect(
     useCallback(() => {
       seleccion.limpiar();
@@ -143,19 +299,27 @@ export default function MisCanciones() {
   );
 
   const opcionesCategorias = useMemo(() => {
-    const set = new Set<string>();
-    cancionesDB.forEach((x) => x.categorias?.forEach((cat: string) => set.add(cat)));
-    categoriasUsuario.forEach((cat) => set.add(cat));
-    if (set.size === 0) CATEGORIAS.forEach((cat) => set.add(cat));
-    return Array.from(set).sort();
+    const conjunto = new Set<string>();
+
+    cancionesDB.forEach((x) =>
+      x.categorias?.forEach((cat: string) => conjunto.add(cat))
+    );
+
+    categoriasUsuario.forEach((cat) => conjunto.add(cat.nombre));
+
+    return Array.from(conjunto).sort();
   }, [cancionesDB, categoriasUsuario]);
 
   const opcionesInstrumentos = useMemo(() => {
-    const set = new Set<string>();
-    cancionesDB.forEach((x) => x.instrumentos?.forEach((inst: string) => set.add(inst)));
-    instrumentosUsuario.forEach((inst) => set.add(inst));
-    INSTRUMENTOS.forEach((inst) => set.add(inst));
-    return Array.from(set);
+    const conjunto = new Set<string>();
+
+    cancionesDB.forEach((x) =>
+      x.instrumentos?.forEach((inst: string) => conjunto.add(inst))
+    );
+
+    instrumentosUsuario.forEach((inst) => conjunto.add(inst.nombre));
+
+    return Array.from(conjunto).sort();
   }, [cancionesDB, instrumentosUsuario]);
 
   const opcionesTonalidades = useMemo(() => {
@@ -372,6 +536,200 @@ export default function MisCanciones() {
           }}
         />
       )}
+
+      {/* ADMINISTRAR CATEGORÍAS */}
+      {abierto === 'categoria' && (
+        <View style={styles.adminCaja}>
+          <Text style={[styles.adminTitulo, { color: c.texto }]}>
+            Administrar categorías
+          </Text>
+
+          <View style={styles.adminFila}>
+            <TouchableOpacity
+              onPress={() => iniciarNuevaCategoria('genero')}
+              style={[styles.adminBoton, { backgroundColor: c.azul }]}
+            >
+              <Ionicons name="add" size={15} color="#FFFFFF" />
+              <Text style={styles.adminBotonTexto}>Nuevo género</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => iniciarNuevaCategoria('tematica')}
+              style={[styles.adminBoton, { backgroundColor: c.naranja }]}
+            >
+              <Ionicons name="add" size={15} color="#FFFFFF" />
+              <Text style={styles.adminBotonTexto}>Nueva temática</Text>
+            </TouchableOpacity>
+          </View>
+
+          {categoriasUsuario.map((categoria) => (
+            <View key={categoria.id_categoria} style={styles.adminElemento}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.adminNombre, { color: c.texto }]}>
+                  {categoria.nombre}
+                </Text>
+                <Text style={[styles.adminTipo, { color: c.textoTenue }]}>
+                  {categoria.tipo === 'tematica' ? 'Temática' : 'Género'}
+                  {(categoria.publico === true || Number(categoria.publico) === 1)
+                    ? ' · Global'
+                    : ''}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => iniciarEdicionCategoria(categoria)}
+                disabled={categoria.publico === true || Number(categoria.publico) === 1}
+                style={styles.adminIcono}
+              >
+                <Ionicons
+                  name="create-outline"
+                  size={19}
+                  color={
+                    categoria.publico === true || Number(categoria.publico) === 1
+                      ? c.textoTenue
+                      : c.azul
+                  }
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => eliminarCategoria(categoria)}
+                disabled={categoria.publico === true || Number(categoria.publico) === 1}
+                style={styles.adminIcono}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={19}
+                  color={
+                    categoria.publico === true || Number(categoria.publico) === 1
+                      ? c.textoTenue
+                      : c.naranja
+                  }
+                />
+              </TouchableOpacity>
+            </View>
+          ))}
+
+          {categoriasUsuario.length === 0 && (
+            <Text style={[styles.adminVacio, { color: c.textoTenue }]}>
+              Todavía no tienes categorías personales.
+            </Text>
+          )}
+        </View>
+      )}
+
+      {/* ADMINISTRAR INSTRUMENTOS */}
+      {abierto === 'instrumento' && (
+        <View style={styles.adminCaja}>
+          <Text style={[styles.adminTitulo, { color: c.texto }]}>
+            Administrar instrumentos
+          </Text>
+
+          <TouchableOpacity
+            onPress={() => iniciarNuevaCategoria('instrumento')}
+            style={[styles.adminBoton, { backgroundColor: c.azul, alignSelf: 'flex-start' }]}
+          >
+            <Ionicons name="add" size={15} color="#FFFFFF" />
+            <Text style={styles.adminBotonTexto}>Nuevo instrumento</Text>
+          </TouchableOpacity>
+
+          {instrumentosUsuario.map((instrumento) => (
+          <View key={instrumento.id_categoria} style={styles.adminElemento}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.adminNombre, { color: c.texto }]}>
+                {instrumento.nombre}
+              </Text>
+              <Text style={[styles.adminTipo, { color: c.textoTenue }]}>
+                Instrumento
+                {esGlobal(instrumento) ? ' · Global' : ''}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => iniciarEdicionCategoria(instrumento)}
+              disabled={esGlobal(instrumento)}
+              style={styles.adminIcono}
+            >
+              <Ionicons
+                name="create-outline"
+                size={19}
+                color={esGlobal(instrumento) ? c.textoTenue : c.azul}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => eliminarCategoria(instrumento)}
+              disabled={esGlobal(instrumento)}
+              style={styles.adminIcono}
+            >
+              <Ionicons
+                name="trash-outline"
+                size={19}
+                color={esGlobal(instrumento) ? c.textoTenue : c.naranja}
+              />
+            </TouchableOpacity>
+          </View>
+        ))}
+
+          {instrumentosUsuario.length === 0 && (
+            <Text style={[styles.adminVacio, { color: c.textoTenue }]}>
+              Todavía no tienes instrumentos personales.
+            </Text>
+          )}
+        </View>
+      )}
+
+      {/* FORMULARIO PARA CREAR O EDITAR */}
+      {editandoCategoria !== null || nombreCategoria !== '' ? (
+        <View style={styles.adminFormulario}>
+          <Text style={[styles.adminTitulo, { color: c.texto }]}>
+            {editandoCategoria ? 'Editar elemento' : 'Nuevo elemento'}
+          </Text>
+
+          <Campo
+            etiqueta={
+              tipoCategoria === 'instrumento'
+                ? 'Nombre del instrumento'
+                : 'Nombre de la categoría'
+            }
+            value={nombreCategoria}
+            onChangeText={setNombreCategoria}
+            placeholder={
+              tipoCategoria === 'instrumento' ? 'Saxofón' : 'Rock alternativo'
+            }
+            maxLength={100}
+          />
+
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <TouchableOpacity
+              onPress={() => {
+                setEditandoCategoria(null);
+                setNombreCategoria('');
+              }}
+              style={[styles.adminBoton, { backgroundColor: c.linea, flex: 1 }]}
+            >
+              <Text style={[styles.adminBotonTexto, { color: c.texto }]}>
+                Cancelar
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={guardarCategoria}
+              disabled={guardandoCategoria}
+              style={[styles.adminBoton, { backgroundColor: c.azul, flex: 1 }]}
+            >
+              {guardandoCategoria ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.adminBotonTexto}>
+                  {editandoCategoria ? 'Actualizar' : 'Crear'}
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
+
       {abierto === 'bpm' && (
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <View style={{ flex: 1 }}>
@@ -693,5 +1051,81 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 5 },
     elevation: 8,
+  },
+  adminCaja: {
+    marginBottom: 16,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#80808040',
+    gap: 10,
+  },
+
+  adminTitulo: {
+    fontFamily: fuentes.negrita,
+    fontWeight: '700',
+    fontSize: 13,
+    marginBottom: 3,
+  },
+
+  adminFila: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+
+  adminBoton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 9,
+  },
+
+  adminBotonTexto: {
+    color: '#FFFFFF',
+    fontFamily: fuentes.extra,
+    fontSize: 11.5,
+  },
+
+  adminElemento: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#80808050',
+    gap: 8,
+  },
+
+  adminNombre: {
+    fontFamily: fuentes.negrita,
+    fontWeight: '600',
+    fontSize: 12.5,
+  },
+
+  adminTipo: {
+    fontFamily: fuentes.normal,
+    fontSize: 10.5,
+    marginTop: 2,
+  },
+
+  adminIcono: {
+    padding: 7,
+  },
+
+  adminVacio: {
+    fontFamily: fuentes.normal,
+    fontSize: 11.5,
+    paddingVertical: 8,
+  },
+
+  adminFormulario: {
+    marginBottom: 16,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#80808050',
   },
 });

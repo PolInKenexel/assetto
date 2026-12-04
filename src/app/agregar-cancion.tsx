@@ -1,10 +1,10 @@
 // src/app/agregar-cancion.tsx
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from 'react-native';
 
 
 import {
@@ -46,22 +46,6 @@ function formatearTonalidad(valor: string): string {
 
 type Categoria = { id_categoria: number; nombre: string };
 
-const CATEGORIAS_DEMO: Categoria[] = [
-  { id_categoria: 1, nombre: 'Rock Clásico' },
-  { id_categoria: 2, nombre: 'Acústico' },
-  { id_categoria: 3, nombre: 'Guitarra Eléctrica' },
-  { id_categoria: 4, nombre: 'Jazz Fusion' },
-  { id_categoria: 5, nombre: 'Práctica Diaria' },
-];
-
-const INSTRUMENTOS_LISTA = [
-  { id_instrumento: 1, nombre: 'Guitarra' },
-  { id_instrumento: 2, nombre: 'Piano' },
-  { id_instrumento: 3, nombre: 'Voz' },
-  { id_instrumento: 4, nombre: 'Violín' },
-  { id_instrumento: 5, nombre: 'Flauta' },
-  { id_instrumento: 6, nombre: 'Batería' },
-];
 
 type CancionNueva = {
   nombre: string;
@@ -76,9 +60,12 @@ function FormManual({ onGuardar, guardando }: { onGuardar: (cancion: CancionNuev
   const [nombre, setNombre] = useState('');
   const [tonalidades, setTonalidades] = useState<string[]>([]);
   const [tempo, setTempo] = useState('');
-  const [categorias, setCategorias] = useState<Categoria[]>(CATEGORIAS_DEMO);
+  const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [categoriasElegidas, setCategoriasElegidas] = useState<number[]>([]);
-  const [instrumentosElegidos, setInstrumentosElegidos] = useState<number[]>([]);
+  const [instrumentosDisponibles, setInstrumentosDisponibles] = useState<string[]>([]);
+  const [instrumentosElegidos, setInstrumentosElegidos] = useState<string[]>([]);
+  const [creandoInstrumento, setCreandoInstrumento] = useState(false);
+  const [nuevoInstrumento, setNuevoInstrumento] = useState('');
   const [creando, setCreando] = useState(false);
   const [nuevaCategoria, setNuevaCategoria] = useState('');
 
@@ -88,69 +75,51 @@ function FormManual({ onGuardar, guardando }: { onGuardar: (cancion: CancionNuev
         const token = await AsyncStorage.getItem('userToken');
         if (!token || !process.env.EXPO_PUBLIC_API_URL) return;
 
-        const headers = { Authorization: `Bearer ${token}` };
-        const [resCats, resCanciones] = await Promise.all([
-          fetch(`${process.env.EXPO_PUBLIC_API_URL}/categorias`, { headers }),
-          fetch(`${process.env.EXPO_PUBLIC_API_URL}/canciones`, { headers }),
-        ]);
-
-        const catsApi = resCats.ok ? await resCats.json() : [];
-        const cancionesData = resCanciones.ok ? await resCanciones.json() : [];
-        const listaCanciones = Array.isArray(cancionesData)
-          ? cancionesData
-          : Array.isArray(cancionesData?.canciones)
-            ? cancionesData.canciones
-            : [];
-
-        setCategorias((prev) => {
-          const mapa = new Map<string, Categoria>();
-          prev.forEach((cat) => mapa.set(cat.nombre.toLowerCase(), cat));
-
-          let idSintetico = -1;
-          const agregarSiNoExiste = (nombreRaw: unknown, idReal?: unknown) => {
-            if (typeof nombreRaw !== 'string') return;
-            const nombreLimpio = nombreRaw.trim();
-            if (!nombreLimpio) return;
-            const clave = nombreLimpio.toLowerCase();
-            if (mapa.has(clave)) return;
-
-            const idValido =
-              typeof idReal === 'number' && Number.isFinite(idReal)
-                ? idReal
-                : idSintetico--;
-
-            mapa.set(clave, {
-              id_categoria: idValido,
-              nombre: nombreLimpio,
-            });
-          };
-
-          if (Array.isArray(catsApi)) {
-            catsApi.forEach((cat: any) => {
-              if (cat?.tipo !== 'instrumento') {
-                agregarSiNoExiste(cat?.nombre, cat?.id_categoria);
-              }
-            });
+        const response = await fetch(
+          `${process.env.EXPO_PUBLIC_API_URL}/categorias`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
           }
+        );
 
-          listaCanciones.forEach((cancion: any) => {
-            const catsCancion = cancion?.categorias;
-            if (!Array.isArray(catsCancion)) return;
-            catsCancion.forEach((item: any) => {
-              if (typeof item === 'string') {
-                agregarSiNoExiste(item);
-              } else if (item && typeof item === 'object') {
-                agregarSiNoExiste(item.nombre, item.id_categoria);
-              }
-            });
-          });
+        if (!response.ok) return;
 
-          return Array.from(mapa.values());
-        });
-      } catch {
-        // Mantenemos las categorías base si falla la red
+        const dataCats = await response.json();
+
+        if (Array.isArray(dataCats)) {
+          // Categorías normales del usuario.
+          const categoriasReales: Categoria[] = dataCats
+            .filter((cat: any) => cat.tipo !== 'instrumento')
+            .map((cat: any) => ({
+              id_categoria: Number(cat.id_categoria),
+              nombre: cat.nombre,
+            }))
+            .filter(
+              (cat: Categoria) =>
+                Number.isFinite(cat.id_categoria) && cat.nombre
+            );
+
+          // Instrumentos creados por el usuario.
+          const instrumentosReales: string[] = dataCats
+            .filter((cat: any) => cat.tipo === 'instrumento')
+            .map((cat: any) => cat.nombre)
+            .filter(
+              (nombre: any) =>
+                typeof nombre === 'string' && nombre.trim().length > 0
+            );
+
+          setCategorias(categoriasReales);
+          setInstrumentosDisponibles(instrumentosReales);
+        }
+      } catch (error) {
+        console.error('Error al cargar categorías:', error);
       }
     };
+
     cargarCategoriasUsuario();
   }, []);
 
@@ -170,11 +139,13 @@ function FormManual({ onGuardar, guardando }: { onGuardar: (cancion: CancionNuev
     }
   };
 
-  const alternarInstrumento = (id: number) => {
-    if (instrumentosElegidos.includes(id)) {
-      setInstrumentosElegidos(instrumentosElegidos.filter((x) => x !== id));
+  const alternarInstrumento = (nombre: string) => {
+    if (instrumentosElegidos.includes(nombre)) {
+      setInstrumentosElegidos(
+        instrumentosElegidos.filter((x) => x !== nombre)
+      );
     } else {
-      setInstrumentosElegidos([...instrumentosElegidos, id]);
+      setInstrumentosElegidos([...instrumentosElegidos, nombre]);
     }
   };
 
@@ -191,6 +162,27 @@ function FormManual({ onGuardar, guardando }: { onGuardar: (cancion: CancionNuev
     setCategoriasElegidas([...categoriasElegidas, nueva.id_categoria]);
     setNuevaCategoria('');
     setCreando(false);
+  };
+
+  const crearInstrumento = () => {
+    const texto = nuevoInstrumento.trim();
+
+    if (!texto) return;
+
+    const repetido = instrumentosDisponibles.some(
+      (nombre) => nombre.toLowerCase() === texto.toLowerCase()
+    );
+
+    if (repetido) {
+      Alert.alert('Ese instrumento ya existe');
+      return;
+    }
+
+    setInstrumentosDisponibles([...instrumentosDisponibles, texto]);
+    setInstrumentosElegidos([...instrumentosElegidos, texto]);
+
+    setNuevoInstrumento('');
+    setCreandoInstrumento(false);
   };
 
   const guardar = () => {
@@ -215,9 +207,7 @@ function FormManual({ onGuardar, guardando }: { onGuardar: (cancion: CancionNuev
       .map((id) => categorias.find((c) => c.id_categoria === id)?.nombre)
       .filter((n): n is string => Boolean(n));
 
-    const instrumentosProcesados = instrumentosElegidos
-      .map((id) => INSTRUMENTOS_LISTA.find((i) => i.id_instrumento === id)?.nombre)
-      .filter((n): n is string => Boolean(n));
+    const instrumentosProcesados = instrumentosElegidos;
 
     onGuardar({
       nombre: nombre.trim(),
@@ -295,16 +285,63 @@ function FormManual({ onGuardar, guardando }: { onGuardar: (cancion: CancionNuev
       )}
 
       <SeccionTitulo texto="Instrumentos" />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-        {INSTRUMENTOS_LISTA.map((instr) => (
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        {instrumentosDisponibles.map((nombre) => (
           <Chip
-            key={instr.id_instrumento}
-            texto={instr.nombre}
-            activo={instrumentosElegidos.includes(instr.id_instrumento)}
-            onPress={() => alternarInstrumento(instr.id_instrumento)}
+            key={nombre}
+            texto={nombre}
+            activo={instrumentosElegidos.includes(nombre)}
+            onPress={() => alternarInstrumento(nombre)}
           />
         ))}
+
+        <TouchableOpacity
+          onPress={() => setCreandoInstrumento(!creandoInstrumento)}
+          style={{
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            borderRadius: 999,
+            borderWidth: 1.4,
+            borderStyle: 'dashed',
+            borderColor: c.linea,
+          }}
+        >
+          <Text style={{ fontFamily: fuentes.extra, fontSize: 11.5, color: c.naranja }}>
+            + Nuevo
+          </Text>
+        </TouchableOpacity>
       </View>
+
+      {creandoInstrumento && (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+          <View style={{ flex: 1 }}>
+            <Campo
+              etiqueta="Nuevo instrumento"
+              value={nuevoInstrumento}
+              onChangeText={setNuevoInstrumento}
+              placeholder="Saxofón"
+              maxLength={100}
+            />
+          </View>
+
+          <TouchableOpacity
+            onPress={crearInstrumento}
+            style={{
+              marginTop: 21,
+              backgroundColor: c.azul,
+              paddingHorizontal: 16,
+              height: 46,
+              borderRadius: 12,
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ fontFamily: fuentes.extra, fontSize: 12.5, color: '#FFFFFF' }}>
+              Crear
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       <Text style={{ fontFamily: fuentes.normal, fontSize: 11, color: c.textoTenue, marginBottom: 10, marginLeft: 3 }}>
         Podrás modificar estos datos cuando quieras desde Mis canciones.
